@@ -143,7 +143,9 @@ const app = new Elysia()
     if (token) {
       try {
         const payload = await verifyToken(token, env);
-        if (payload && payload.userId) {
+        // Refresh tokens carry a userId too, but only /auth/refresh may use them
+        // (it reads the token from the body and checks it itself).
+        if (payload && payload.userId && payload.type === "access") {
           identity = { userId: String(payload.userId), userRole: String(payload.role || "guest") };
           if (!urlPath.startsWith("/health") && !urlPath.startsWith("/metrics")) {
             logger.info(`[TRACE ${traceId}] ├── AUTH OK (User: ${identity.userId}, Role: ${identity.userRole}) [${Date.now() - startTime}ms]`);
