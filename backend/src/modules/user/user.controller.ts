@@ -1,3 +1,4 @@
+import { NotImplementedError } from "../../errors/index.js";
 import { UserService } from "./user.service.js";
 import { AuthError } from "../../lib/errors.js";
 
@@ -34,15 +35,15 @@ export class UserController {
   };
 
   postPaymentMethod = async ({ body }: { body: any }) => {
-    return { message: "Add new payment method" };
+    throw new NotImplementedError("Add new payment method");
   };
 
   patchPaymentMethod = async ({ params }: { params: any }) => {
-    return { message: `Update payment method ${params.id}` };
+    throw new NotImplementedError("Update payment method");
   };
 
   deletePaymentMethod = async ({ params }: { params: any }) => {
-    return { message: `Remove payment method ${params.id}` };
+    throw new NotImplementedError("Remove payment method");
   };
 
   getConnectedPlatforms = async ({ request }: { request: Request }) => {

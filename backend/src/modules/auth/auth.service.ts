@@ -8,12 +8,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { EmailService } from "../email/email.service.js";
 import { redisAdapter } from "../../adapters/redis.adapter.js";
 import { REDIS_KEYS, REDIS_CONFIG } from "../../config/redisKeys.js";
-import { randomInt } from "node:crypto";
-
-/** 6-digit one-time code from a cryptographically secure source. */
-function generateOtp(): string {
-  return randomInt(100000, 1000000).toString();
-}
+import { generateOtp, otpMatches, assertCanSendOtp, assertOtpAttemptsLeft, recordFailedOtp, clearOtpFailures } from "../../lib/otp-guard.js";
 
 /**
  * Prints a one-time code so developers can sign in without email, but only
@@ -45,6 +40,7 @@ export class AuthService {
       throw AuthError.userAlreadyExists();
     }
 
+    await assertCanSendOtp("register", trimmedEmail);
     const otp = generateOtp();
     const redisKey = REDIS_KEYS.otp(trimmedEmail);
     await redisAdapter.set(redisKey, otp, 300);
@@ -69,9 +65,11 @@ export class AuthService {
   async verifyRegistrationOtp(email: string, otp: string) {
     const trimmedEmail = email.toLowerCase().trim();
     const redisKey = REDIS_KEYS.otp(trimmedEmail);
+    await assertOtpAttemptsLeft("register", trimmedEmail);
     const storedOtp = await redisAdapter.get(redisKey);
 
-    if (!storedOtp || storedOtp !== otp) {
+    if (!otpMatches(storedOtp, otp)) {
+      await recordFailedOtp("register", trimmedEmail, redisKey);
       throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Invalid or expired verification code", 400);
     }
 
@@ -94,11 +92,14 @@ export class AuthService {
 
     if (body.otp) {
       const redisKey = REDIS_KEYS.otp(trimmedEmail);
+      await assertOtpAttemptsLeft("register", trimmedEmail);
       const storedOtp = await redisAdapter.get(redisKey);
-      if (!storedOtp || storedOtp !== body.otp) {
+      if (!otpMatches(storedOtp, body.otp)) {
+        await recordFailedOtp("register", trimmedEmail, redisKey);
         throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Invalid or expired verification code", 400);
       }
       await redisAdapter.delete(redisKey);
+      await clearOtpFailures("register", trimmedEmail);
     }
 
     const pwdHash = await hashPassword(body.password);
@@ -162,6 +163,7 @@ export class AuthService {
       throw new AuthError(AuthErrorCode.USER_NOT_FOUND, "No account found with this email address.", 404);
     }
 
+    await assertCanSendOtp("login", trimmedEmail);
     const otp = generateOtp();
     const redisKey = REDIS_KEYS.otp(`login:${trimmedEmail}`);
     await redisAdapter.set(redisKey, otp, 300);
@@ -196,12 +198,15 @@ export class AuthService {
     }
 
     const redisKey = REDIS_KEYS.otp(`login:${trimmedEmail}`);
+    await assertOtpAttemptsLeft("login", trimmedEmail);
     const storedOtp = await redisAdapter.get(redisKey);
-    if (!storedOtp || storedOtp !== otp) {
+    if (!otpMatches(storedOtp, otp)) {
+      await recordFailedOtp("login", trimmedEmail, redisKey);
       throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Invalid or expired verification code.", 400);
     }
 
     await redisAdapter.delete(redisKey);
+    await clearOtpFailures("login", trimmedEmail);
 
     const tokens = await generateTokens(
       { userId: user.id, role: user.role },
@@ -255,8 +260,10 @@ export class AuthService {
       return this.loginWithOtp(trimmedEmail, body.otp, ipAddress, deviceInfo);
     }
 
+    await assertOtpAttemptsLeft("password", trimmedEmail);
     const user = await this.repository.getUserByEmail(trimmedEmail);
     if (!user || !user.passwordHash) {
+      await recordFailedOtp("password", trimmedEmail);
       throw AuthError.invalidCredentials();
     }
 
@@ -265,8 +272,10 @@ export class AuthService {
       user.passwordHash,
     );
     if (!validPassword) {
+      await recordFailedOtp("password", trimmedEmail);
       throw AuthError.invalidCredentials();
     }
+    await clearOtpFailures("password", trimmedEmail);
 
     const tokens = await generateTokens(
       { userId: user.id, role: user.role },
@@ -403,18 +412,17 @@ export class AuthService {
     const user = await this.repository.getUserByEmail(cleanEmail);
 
     if (!user) {
-      console.log("❌ User not found:", cleanEmail);
-
       return {
         message: "If an account exists, an OTP has been sent",
       };
     }
 
+    await assertCanSendOtp("reset", cleanEmail);
     const otp = generateOtp();
     const expiry = new Date(Date.now() + 15 * 60 * 1000);
 
-    // Save to DB fallback
-    await this.repository.updateUserResetToken(user.id, otp, expiry);
+    // Save to DB fallback (hashed, so a database read doesn't reveal usable codes)
+    await this.repository.updateUserResetToken(user.id, hashToken(otp), expiry);
 
     // Store in Redis with key 'rsl-cards:v1:otp:<email>' and 15 min TTL
     const redisKey = REDIS_KEYS.otp(cleanEmail);
@@ -438,7 +446,6 @@ export class AuthService {
             expiresInMinutes: 15,
           }
         );
-        console.log("✅ Password reset email sent to " + user.email);
       } catch (error) {
         console.error("⚠️ Password reset email delivery issue:", error);
       }
@@ -464,19 +471,25 @@ export class AuthService {
       console.error("[AuthService] Redis OTP fetch error:", e);
     }
 
+    await assertOtpAttemptsLeft("reset", cleanEmail);
     const user = await this.repository.getUserByEmail(cleanEmail);
     if (!user) {
+      await recordFailedOtp("reset", cleanEmail);
       throw new Error("Invalid email or OTP");
     }
 
     const userRecord = await this.repository.getResetTokenInfo(user.id);
-    const dbOtp = userRecord?.passwordResetToken;
+    const dbOtpHash = userRecord?.passwordResetToken;
     const isDbExpired = userRecord?.passwordResetExpiry ? new Date() > new Date(userRecord.passwordResetExpiry) : true;
+    const providedHash = typeof body.otp === "string" ? hashToken(body.otp.trim()) : "";
 
-    const isOtpValid = (redisOtp && redisOtp === body.otp) || (dbOtp && dbOtp === body.otp && !isDbExpired);
+    const isOtpValid = otpMatches(redisOtp, body.otp) || (!isDbExpired && otpMatches(dbOtpHash, providedHash));
 
     if (!isOtpValid) {
-      if (this.emailService && user) {
+      const lockedOut = await recordFailedOtp("reset", cleanEmail, redisKey);
+      if (lockedOut) await this.repository.updateUserResetToken(user.id, null, null);
+      // Only email the owner once, when the lockout kicks in, rather than on every wrong guess.
+      if (this.emailService && lockedOut) {
         await this.emailService.sendPasswordResetFailed(user.email, {
           displayName: user.email.split("@")[0],
           reason: "Invalid or expired verification code",
@@ -492,6 +505,7 @@ export class AuthService {
 
     // Delete used OTP from Redis
     await redisAdapter.delete(redisKey);
+    await clearOtpFailures("reset", cleanEmail);
 
     if (this.emailService && user) {
       await this.emailService.sendPasswordResetSuccess(user.email, {
