@@ -1,11 +1,17 @@
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Animated, Easing, ScrollView, View, Text, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useOnboardingStore } from "../../../src/stores/onboardingStore";
 
-const METHODS = [
+import { COLORS, ICON_SIZE, MOTION, RADIUS, TYPE } from "../../../src/constants/theme";
+import { Button } from "../../../src/components/ui/Button";
+import { Tappable } from "../../../src/components/ui/Tappable";
+import { FadeInView } from "../../../src/components/ui/FadeInView";
+import { useReducedMotion } from "../../../src/lib/useReducedMotion";
+
+const METHODS: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { label: "Card Shows", icon: "business-outline" },
   { label: "eBay", icon: "cart-outline" },
   { label: "Whatnot", icon: "tv-outline" },
@@ -15,6 +21,107 @@ const METHODS = [
   { label: "TCGPlayer", icon: "game-controller-outline" },
   { label: "Shopify", icon: "storefront-outline" },
 ];
+
+const TOTAL_STEPS = 4;
+
+/** Thin brand-red progress bar that grows from the previous step to this one. */
+function StepProgress({ step }: { step: number }) {
+  const reduced = useReducedMotion();
+  const from = (step - 1) / TOTAL_STEPS;
+  const to = step / TOTAL_STEPS;
+  const progress = useRef(new Animated.Value(from)).current;
+
+  useEffect(() => {
+    if (reduced) {
+      progress.setValue(to);
+      return;
+    }
+    Animated.timing(progress, {
+      toValue: to,
+      duration: MOTION.slow,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [reduced]);
+
+  return (
+    <View style={progressStyles.wrap}>
+      <View
+        style={progressStyles.track}
+        accessibilityRole="progressbar"
+        accessibilityLabel={`Step ${step} of ${TOTAL_STEPS}`}
+        accessibilityValue={{ min: 0, max: TOTAL_STEPS, now: step }}
+      >
+        <Animated.View
+          style={[
+            progressStyles.fill,
+            { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) },
+          ]}
+        />
+      </View>
+      <Text style={progressStyles.stepText}>
+        Step {step} of {TOTAL_STEPS}
+      </Text>
+    </View>
+  );
+}
+
+const progressStyles = StyleSheet.create({
+  wrap: { paddingHorizontal: 20, paddingTop: 12 },
+  track: { height: 4, borderRadius: RADIUS.full, backgroundColor: COLORS.surfaceRaised, overflow: "hidden" },
+  fill: { height: 4, borderRadius: RADIUS.full, backgroundColor: COLORS.brand },
+  stepText: { ...TYPE.caption, color: COLORS.textMuted, marginTop: 12 },
+});
+
+/** Selectable pill: neutral surface, or blue tint + blue border + check when picked. */
+function SelectChip({
+  label,
+  icon,
+  selected,
+  onPress,
+}: {
+  label: string;
+  icon?: keyof typeof Ionicons.glyphMap;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Tappable
+      style={[chipStyles.chip, selected && chipStyles.chipSelected]}
+      onPress={onPress}
+      pressScale={0.96}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: selected }}
+      accessibilityLabel={label}
+    >
+      {icon ? (
+        <Ionicons name={icon} size={ICON_SIZE.sm} color={selected ? COLORS.primaryText : COLORS.textSecondary} />
+      ) : null}
+      <Text style={[chipStyles.label, selected && chipStyles.labelSelected]}>{label}</Text>
+      {selected ? <Ionicons name="checkmark" size={ICON_SIZE.sm} color={COLORS.primaryText} /> : null}
+    </Tappable>
+  );
+}
+
+const chipStyles = StyleSheet.create({
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 18,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  chipSelected: {
+    backgroundColor: "rgba(37,99,235,0.16)",
+    borderColor: COLORS.primary,
+  },
+  label: { ...TYPE.subhead, fontWeight: "600", color: COLORS.textSecondary },
+  labelSelected: { color: COLORS.text },
+});
 
 export default function SellMethodsScreen() {
   const router = useRouter();
@@ -29,90 +136,48 @@ export default function SellMethodsScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.progressBar}>
-        <View style={styles.progressFill} />
-      </View>
+      <StepProgress step={2} />
 
-      <View style={styles.content}>
-        <Text style={styles.title}>How do you sell?</Text>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <Text style={styles.title} accessibilityRole="header">How do you sell?</Text>
         <Text style={styles.subtitle}>Select all channels you use</Text>
 
         <View style={styles.chipsGrid}>
-          {METHODS.map((m) => {
-            const isSelected = selected.includes(m.label);
-            return (
-              <TouchableOpacity
-                key={m.label}
-                style={[styles.chip, isSelected && styles.chipSelected]}
+          {METHODS.map((m, i) => (
+            <FadeInView key={m.label} index={i}>
+              <SelectChip
+                label={m.label}
+                icon={m.icon}
+                selected={selected.includes(m.label)}
                 onPress={() => toggle(m.label)}
-                activeOpacity={0.75}
-              >
-                <Ionicons name={m.icon as any} size={18} color={isSelected ? "white" : "#888888"} />
-                <Text
-                  style={[
-                    styles.chipLabel,
-                    isSelected && styles.chipLabelSelected,
-                  ]}
-                >
-                  {m.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+              />
+            </FadeInView>
+          ))}
         </View>
-      </View>
+      </ScrollView>
 
       <View style={styles.bottomSection}>
-        <TouchableOpacity
-          style={[
-            styles.continueBtn,
-            selected.length === 0 && styles.continueBtnDisabled,
-          ]}
+        <Button
+          label="Continue"
+          icon="arrow-forward"
+          iconPosition="right"
+          variant="primary"
           disabled={selected.length === 0}
           onPress={() => {
             setSellChannels(selected);
             router.push("/(auth)/onboarding/payment-setup");
           }}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.continueBtnText}>Continue →</Text>
-        </TouchableOpacity>
+        />
       </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#000000" },
-  progressBar: { height: 3, backgroundColor: "#1A1A1A", marginTop: 8 },
-  progressFill: { width: "50%", height: 3, backgroundColor: "#E8001C" },
-  content: { flex: 1, paddingHorizontal: 24, paddingTop: 40 },
-  title: { fontSize: 24, fontWeight: "700", color: "white" },
-  subtitle: { color: "#888888", fontSize: 14, marginTop: 8 },
-  chipsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 32 },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "#1A1A1A",
-    borderRadius: 100,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderWidth: 1.5,
-    borderColor: "#2A2A2A",
-  },
-  chipSelected: { backgroundColor: "#E8001C", borderColor: "#E8001C" },
-  chipEmoji: { fontSize: 18 },
-  chipLabel: { color: "#888888", fontSize: 14, fontWeight: "600" },
-  chipLabelSelected: { color: "white" },
-  bottomSection: { paddingHorizontal: 24, paddingBottom: 32 },
-  continueBtn: {
-    backgroundColor: "#E8001C",
-    height: 56,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  continueBtnDisabled: { backgroundColor: "#2A2A2A" },
-  continueBtnText: { color: "white", fontWeight: "700", fontSize: 16 },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  content: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 24 },
+  title: { ...TYPE.title2, color: COLORS.text },
+  subtitle: { ...TYPE.subhead, color: COLORS.textSecondary, marginTop: 6 },
+  chipsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 28 },
+  bottomSection: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 },
 });

@@ -1,20 +1,28 @@
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useState, useEffect } from "react";
 import {
   View,
   Text,
-  TouchableOpacity,
   TextInput,
   ScrollView,
   StyleSheet,
   Alert,
-  ActivityIndicator,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { useInventory } from "../../src/hooks/useCardScan";
 import { useAuthStore } from "../../src/stores/authStore";
 import { apiClient } from "../../src/lib/apiClient";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
+import { CardThumb } from "../../src/components/ui/CardThumb";
+import { GradeBadge } from "../../src/components/ui/GradeBadge";
+import { SectionLabel } from "../../src/components/ui/SectionLabel";
+import { Skeleton } from "../../src/components/ui/Skeleton";
+import { Button } from "../../src/components/ui/Button";
+import { formatMoney, formatGradeKey } from "../../src/utils/format";
 
+import { COLORS, TYPE, RADIUS, ICON_SIZE } from "../../src/constants/theme";
 const PLATFORM_DEFS = [
   {
     key: "ebay",
@@ -22,7 +30,7 @@ const PLATFORM_DEFS = [
     icon: "",
     feePct: 0.1285,
     flatFee: 0,
-    color: "#0057FF",
+    color: COLORS.primaryText,
   },
   {
     key: "whatnot",
@@ -38,7 +46,7 @@ const PLATFORM_DEFS = [
     icon: "",
     feePct: 0.1025,
     flatFee: 0,
-    color: "#00C853",
+    color: COLORS.success,
   },
   {
     key: "shopify",
@@ -54,7 +62,7 @@ const PLATFORM_DEFS = [
     icon: "",
     feePct: 0.1,
     flatFee: 0,
-    color: "#FF4F4F",
+    color: COLORS.dangerText,
   },
   {
     key: "facebook",
@@ -66,8 +74,57 @@ const PLATFORM_DEFS = [
   },
 ];
 
+/** eBay's four wordmark colors, used only inside the eBay badge. */
+const EBAY_LETTERS = [
+  { ch: "e", color: "#E53238" },
+  { ch: "b", color: "#0064D2" },
+  { ch: "a", color: "#F5AF02" },
+  { ch: "y", color: "#86B817" },
+];
+
+/** A small marketplace badge: the eBay wordmark, the Facebook logo, or a storefront in the brand color. */
+function PlatformMark({ platformKey, color }: { platformKey: string; color: string }) {
+  if (platformKey === "ebay") {
+    return (
+      <View style={[styles.platformMark, { backgroundColor: COLORS.white }]}>
+        <Text style={styles.ebayWordmark} accessibilityElementsHidden importantForAccessibility="no">
+          {EBAY_LETTERS.map((l) => (
+            <Text key={l.ch} style={{ color: l.color }}>
+              {l.ch}
+            </Text>
+          ))}
+        </Text>
+      </View>
+    );
+  }
+  return (
+    <View style={[styles.platformMark, { backgroundColor: COLORS.surfaceRaised }]}>
+      <Ionicons
+        name={platformKey === "facebook" ? "logo-facebook" : "storefront-outline"}
+        size={ICON_SIZE.md}
+        color={color}
+      />
+    </View>
+  );
+}
+
+/** A pill choice chip: 36 tall, blue fill when selected. */
+function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  return (
+    <Tappable
+      onPress={onPress}
+      pressScale={0.95}
+      accessibilityState={{ selected }}
+      style={[styles.chip, selected && styles.chipSelected]}
+    >
+      <Text style={[styles.chipText, { color: selected ? COLORS.white : COLORS.textSecondary }]}>{label}</Text>
+    </Tappable>
+  );
+}
+
 export default function CreateListingScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { inventoryId } = useLocalSearchParams<{ inventoryId?: string }>();
 
   const { data: inventoryData, isLoading } = useInventory();
@@ -122,7 +179,7 @@ export default function CreateListingScreen() {
         selectedCard.player_name,
         selectedCard.set_name,
         selectedCard.variation,
-        selectedCard.grade_key?.replace("_", " "),
+        formatGradeKey(selectedCard.grade_key, selectedCard),
       ]
         .filter(Boolean)
         .join(" ")
@@ -155,63 +212,63 @@ export default function CreateListingScreen() {
   const canPublish = !!selectedCard && !!price && selectedPlatforms.length > 0;
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>List a Card</Text>
-        <TouchableOpacity onPress={() => router.back()} style={styles.closeBtn}>
-          <Text style={styles.closeBtnText}>✕</Text>
-        </TouchableOpacity>
-      </View>
+    <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+      <ScreenHeader title="List a card" leading="close" />
 
       <ScrollView
+        style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 120 }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 32 }}
       >
         {/* Card selector */}
-        <Text style={styles.sectionLabel}>SELECT CARD</Text>
+        <View style={styles.sectionPad}>
+          <SectionLabel>Card</SectionLabel>
+        </View>
         {isLoading ? (
-          <ActivityIndicator color="#333" style={{ marginLeft: 20 }} />
+          <View style={[styles.cardRow, { flexDirection: "row" }]}>
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} width={168} height={76} radius={RADIUS.md} />
+            ))}
+          </View>
+        ) : cards.length === 0 ? (
+          <Text style={[styles.helperText, styles.sectionPad]}>
+            No cards in your inventory yet. Add a card first, then list it here.
+          </Text>
         ) : (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{
-              paddingHorizontal: 20,
-              gap: 10,
-              paddingBottom: 8,
-            }}
+            contentContainerStyle={styles.cardRow}
           >
             {cards.map((card: any) => {
               const isSelected = card.id === selectedCardId;
               return (
-                <TouchableOpacity
+                <Tappable
                   key={card.id}
                   style={[
-                    styles.cardChip,
-                    isSelected && styles.cardChipSelected,
+                    styles.cardTile,
+                    isSelected && styles.cardTileSelected,
                   ]}
                   onPress={() => setSelectedCardId(card.id)}
-                  activeOpacity={0.8}
+                  accessibilityState={{ selected: isSelected }}
+                  accessibilityLabel={`${card.player_name}, ${formatGradeKey(card.grade_key, card)}`}
                 >
-                  <Text
-                    style={[
-                      styles.cardChipName,
-                      isSelected && { color: "white" },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {card.player_name}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.cardChipMeta,
-                      isSelected && { color: "rgba(255,255,255,0.6)" },
-                    ]}
-                  >
-                    {card.grade_key?.replace("_", " ") ?? "RAW"}
-                  </Text>
-                </TouchableOpacity>
+                  <CardThumb uri={card.photos?.[0]} width={40} />
+                  <View style={{ flex: 1, marginLeft: 10 }}>
+                    <Text style={styles.cardTileName} numberOfLines={2}>
+                      {card.player_name}
+                    </Text>
+                    <View style={{ marginTop: 6 }}>
+                      <GradeBadge grade={formatGradeKey(card.grade_key, card)} />
+                    </View>
+                  </View>
+                  {isSelected && (
+                    <View style={styles.tileCheck}>
+                      <Ionicons name="checkmark" size={ICON_SIZE.sm} color={COLORS.white} />
+                    </View>
+                  )}
+                </Tappable>
               );
             })}
           </ScrollView>
@@ -219,171 +276,142 @@ export default function CreateListingScreen() {
 
         {/* Auto-title preview */}
         {autoTitle.length > 0 && (
-          <View style={styles.titlePreview}>
-            <Text style={styles.sectionLabel}>AUTO-GENERATED TITLE</Text>
-            <Text style={styles.titlePreviewText}>{autoTitle}</Text>
+          <View style={styles.sectionPad}>
+            <SectionLabel>Listing title</SectionLabel>
+            <View style={styles.titlePreview}>
+              <Text style={styles.titlePreviewText}>{autoTitle}</Text>
+            </View>
           </View>
         )}
 
         {/* Platforms */}
-        <Text style={[styles.sectionLabel, { marginTop: 24 }]}>PLATFORMS</Text>
-        <View style={{ paddingHorizontal: 20, gap: 10 }}>
-          {PLATFORMS.filter((p) => p.connected).length === 0 ? (
-            <TouchableOpacity
-              style={styles.platformRowDisconnected}
-              onPress={() => router.push("/settings/platforms" as any)}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.platformLabelDisconnected}>
-                No platforms connected
-              </Text>
-              <View style={styles.connectBtn}>
-                <Text style={styles.connectBtnText}>Connect →</Text>
-              </View>
-            </TouchableOpacity>
-          ) : (
-            PLATFORMS.filter((p) => p.connected).map((p) => {
-              const isSelected = selectedPlatforms.includes(p.key);
-              return (
-                <TouchableOpacity
-                  key={p.key}
-                  style={[
-                    styles.platformRow,
-                    isSelected && {
-                      borderColor: p.color,
-                      backgroundColor: `${p.color}12`,
-                    },
-                  ]}
-                  onPress={() => togglePlatform(p.key)}
-                  activeOpacity={0.8}
-                >
-                  <View
+        <View style={styles.sectionPad}>
+          <SectionLabel>Platforms</SectionLabel>
+          <View style={{ gap: 8 }}>
+            {PLATFORMS.filter((p) => p.connected).length === 0 ? (
+              <Tappable
+                style={styles.platformRow}
+                onPress={() => router.push("/settings/platforms" as any)}
+                accessibilityLabel="No platforms connected. Connect a platform"
+              >
+                <View style={[styles.platformMark, { backgroundColor: COLORS.surfaceRaised }]}>
+                  <Ionicons name="storefront-outline" size={ICON_SIZE.md} color={COLORS.textMuted} />
+                </View>
+                <Text style={[styles.platformLabel, { color: COLORS.textMuted }]}>
+                  No platforms connected
+                </Text>
+                <Text style={styles.connectText}>Connect</Text>
+                <Ionicons name="chevron-forward" size={ICON_SIZE.sm} color={COLORS.primaryText} />
+              </Tappable>
+            ) : (
+              PLATFORMS.filter((p) => p.connected).map((p) => {
+                const isSelected = selectedPlatforms.includes(p.key);
+                return (
+                  <Tappable
+                    key={p.key}
                     style={[
-                      styles.platformIcon,
-                      { backgroundColor: `${p.color}22` },
+                      styles.platformRow,
+                      isSelected && styles.platformRowSelected,
                     ]}
+                    onPress={() => togglePlatform(p.key)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: isSelected }}
+                    accessibilityLabel={p.label}
                   >
-                    <Text style={{ fontSize: 18 }}>{p.icon}</Text>
-                  </View>
-                  <Text
-                    style={[
-                      styles.platformLabel,
-                      isSelected && { color: "white" },
-                    ]}
-                  >
-                    {p.label}
-                  </Text>
-                  <View
-                    style={[
-                      styles.checkbox,
-                      isSelected && {
-                        backgroundColor: p.color,
-                        borderColor: p.color,
-                      },
-                    ]}
-                  >
-                    {isSelected && (
-                      <Text
-                        style={{
-                          color: "white",
-                          fontSize: 12,
-                          fontWeight: "700",
-                        }}
-                      >
-                        ✓
-                      </Text>
-                    )}
-                  </View>
-                </TouchableOpacity>
-              );
-            })
-          )}
+                    <PlatformMark platformKey={p.key} color={p.color} />
+                    <Text style={styles.platformLabel}>{p.label}</Text>
+                    <View
+                      style={[
+                        styles.checkbox,
+                        isSelected && styles.checkboxSelected,
+                      ]}
+                    >
+                      {isSelected && (
+                        <Ionicons name="checkmark" size={ICON_SIZE.sm} color={COLORS.white} />
+                      )}
+                    </View>
+                  </Tappable>
+                );
+              })
+            )}
+          </View>
         </View>
 
         {/* Price input */}
-        <Text style={[styles.sectionLabel, { marginTop: 24 }]}>YOUR PRICE</Text>
-        <View style={styles.priceInputWrapper}>
-          <Text style={styles.priceDollar}>$</Text>
-          <TextInput
-            style={styles.priceInput}
-            value={price}
-            onChangeText={setPrice}
-            placeholder="0.00"
-            placeholderTextColor="#2A2A2A"
-            keyboardType="decimal-pad"
-          />
+        <View style={styles.sectionPad}>
+          <SectionLabel>Your price</SectionLabel>
+          <View style={styles.priceInputWrapper}>
+            <Text style={styles.priceDollar}>$</Text>
+            <TextInput
+              style={styles.priceInput}
+              value={price}
+              onChangeText={setPrice}
+              placeholder="0.00"
+              placeholderTextColor={COLORS.textMuted}
+              keyboardType="decimal-pad"
+              accessibilityLabel="Your price in dollars"
+            />
+          </View>
         </View>
 
         {/* eBay specific details */}
         {selectedPlatforms.includes("ebay") && (
-          <View>
-            <Text style={[styles.sectionLabel, { marginTop: 24 }]}>CONDITION</Text>
-            <View style={{ paddingHorizontal: 20, flexDirection: 'row', gap: 10 }}>
+          <View style={styles.sectionPad}>
+            <SectionLabel>Condition</SectionLabel>
+            <View style={styles.chipWrap}>
               {[
                 { label: "New", value: "NEW" },
-                { label: "Used - Excellent", value: "USED_EXCELLENT" },
-                { label: "Used - Poor", value: "USED_POOR" },
+                { label: "Used, excellent", value: "USED_EXCELLENT" },
+                { label: "Used, poor", value: "USED_POOR" },
               ].map(c => (
-                <TouchableOpacity
+                <Chip
                   key={c.value}
-                  style={[
-                    styles.chipBtn,
-                    condition === c.value && styles.chipBtnActive
-                  ]}
+                  label={c.label}
+                  selected={condition === c.value}
                   onPress={() => setCondition(c.value)}
-                >
-                  <Text style={[
-                    styles.chipBtnText,
-                    condition === c.value && styles.chipBtnTextActive
-                  ]}>{c.label}</Text>
-                </TouchableOpacity>
+                />
               ))}
             </View>
 
-            <Text style={[styles.sectionLabel, { marginTop: 24 }]}>FORMAT</Text>
-            <View style={{ paddingHorizontal: 20, flexDirection: 'row', gap: 10 }}>
+            <SectionLabel>Format</SectionLabel>
+            <View style={styles.chipWrap}>
               {[
                 { label: "Buy It Now", value: "FIXED_PRICE" },
                 { label: "Auction", value: "AUCTION" },
               ].map(f => (
-                <TouchableOpacity
+                <Chip
                   key={f.value}
-                  style={[
-                    styles.chipBtn,
-                    format === f.value && styles.chipBtnActive
-                  ]}
+                  label={f.label}
+                  selected={format === f.value}
                   onPress={() => setFormat(f.value)}
-                >
-                  <Text style={[
-                    styles.chipBtnText,
-                    format === f.value && styles.chipBtnTextActive
-                  ]}>{f.label}</Text>
-                </TouchableOpacity>
+                />
               ))}
             </View>
 
-            <Text style={[styles.sectionLabel, { marginTop: 24 }]}>DESCRIPTION</Text>
-            <View style={styles.descriptionWrapper}>
-              <TextInput
-                style={styles.descriptionInput}
-                value={description}
-                onChangeText={setDescription}
-                placeholder="Enter a description for your eBay listing..."
-                placeholderTextColor="#555555"
-                multiline
-                numberOfLines={4}
-              />
-            </View>
+            <SectionLabel>Description</SectionLabel>
+            <TextInput
+              style={styles.descriptionInput}
+              value={description}
+              onChangeText={setDescription}
+              placeholder="Condition notes, shipping details, anything a buyer should know"
+              placeholderTextColor={COLORS.textMuted}
+              multiline
+              numberOfLines={4}
+              accessibilityLabel="eBay listing description"
+            />
           </View>
         )}
 
-        {/* Fee comparison — only connected platforms */}
+        {/* Fee comparison: only connected platforms */}
         {numPrice > 0 && connectedPlatforms.length > 0 && (
-          <View style={{ paddingHorizontal: 20, marginTop: 24 }}>
-            <Text style={[styles.sectionLabel, { marginBottom: 10 }]}>
-              FEE COMPARISON
-            </Text>
+          <View style={styles.sectionPad}>
+            <SectionLabel>Fee comparison</SectionLabel>
             <View style={styles.feeTable}>
+              <View style={[styles.feeRow, styles.feeRowBorder, { minHeight: 36, paddingVertical: 8 }]}>
+                <Text style={[styles.feeHeader, { flex: 1 }]}>Platform</Text>
+                <Text style={[styles.feeHeader, styles.feeAmountCol]}>Fee</Text>
+                <Text style={[styles.feeHeader, styles.feeNetCol]}>You get</Text>
+              </View>
               {platformFeeData.map((p, i) => {
                 const isBest = i === 0;
                 return (
@@ -392,24 +420,21 @@ export default function CreateListingScreen() {
                     style={[
                       styles.feeRow,
                       i < platformFeeData.length - 1 && styles.feeRowBorder,
-                      isBest && styles.feeRowBest,
                     ]}
                   >
-                    {isBest && (
-                      <View style={styles.bestBadge}>
-                        <Text style={styles.bestBadgeText}>BEST</Text>
-                      </View>
-                    )}
-                    <Text
-                      style={[styles.feePlatform, isBest && { color: "white" }]}
-                    >
-                      {p.label}
-                    </Text>
-                    <Text style={styles.feeAmount}>-${p.fee.toFixed(2)}</Text>
-                    <Text
-                      style={[styles.feeNet, isBest && { color: "#00C853" }]}
-                    >
-                      ${p.net.toFixed(2)}
+                    <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <Text style={[styles.feePlatform, isBest && { color: COLORS.text }]}>
+                        {p.label}
+                      </Text>
+                      {isBest && (
+                        <View style={styles.bestBadge}>
+                          <Text style={styles.bestBadgeText}>BEST</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text style={[styles.feeAmount, styles.feeAmountCol]}>-{formatMoney(p.fee)}</Text>
+                    <Text style={[styles.feeNet, styles.feeNetCol, isBest && { color: COLORS.success }]}>
+                      {formatMoney(p.net)}
                     </Text>
                   </View>
                 );
@@ -420,239 +445,181 @@ export default function CreateListingScreen() {
       </ScrollView>
 
       {/* Publish button */}
-      <View style={styles.bottomBar}>
-        <TouchableOpacity
-          style={[styles.publishBtn, (!canPublish || isPublishing) && styles.publishBtnDisabled]}
-          disabled={!canPublish || isPublishing}
+      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+        <Button
+          label={
+            canPublish
+              ? `Publish on ${selectedPlatforms.length} platform${selectedPlatforms.length > 1 ? "s" : ""}`
+              : "Select card, platform & price"
+          }
+          variant="primary"
           onPress={handlePublish}
-          activeOpacity={0.85}
-        >
-          {isPublishing ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text style={styles.publishBtnText}>
-              {canPublish
-                ? `Publish on ${selectedPlatforms.length} platform${selectedPlatforms.length > 1 ? "s" : ""}`
-                : "Select card, platform & price"}
-            </Text>
-          )}
-        </TouchableOpacity>
+          disabled={!canPublish}
+          loading={isPublishing}
+        />
       </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#000000" },
-  header: {
+  container: { flex: 1, backgroundColor: COLORS.background },
+  sectionPad: { paddingHorizontal: 20 },
+  helperText: { ...TYPE.footnote, color: COLORS.textMuted },
+
+  cardRow: {
+    paddingHorizontal: 20,
+    gap: 8,
+    paddingBottom: 4,
+  },
+  cardTile: {
+    width: 168,
+    minHeight: 76,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingVertical: 16,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
-  headerTitle: { color: "white", fontSize: 22, fontWeight: "700" },
-  closeBtn: {
-    width: 36,
-    height: 36,
+  cardTileSelected: { borderColor: COLORS.primary, backgroundColor: COLORS.surfaceRaised },
+  cardTileName: { ...TYPE.footnote, fontWeight: "600", color: COLORS.text },
+  tileCheck: {
+    position: "absolute",
+    top: 6,
+    right: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: COLORS.primary,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#1A1A1A",
-    borderRadius: 18,
   },
-  closeBtnText: { color: "#888888", fontSize: 16 },
-  sectionLabel: {
-    color: "#888888",
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.5,
-    paddingHorizontal: 20,
-    marginBottom: 10,
-  },
-  cardChip: {
-    width: 120,
-    backgroundColor: "#111111",
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: "#2A2A2A",
-  },
-  cardChipSelected: { backgroundColor: "#0057FF", borderColor: "#0057FF" },
-  cardChipName: {
-    color: "#888888",
-    fontSize: 13,
-    fontWeight: "700",
-    marginBottom: 4,
-  },
-  cardChipMeta: { color: "#555555", fontSize: 11 },
+
   titlePreview: {
-    marginHorizontal: 20,
-    marginTop: 12,
-    backgroundColor: "#111111",
-    borderRadius: 12,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
     padding: 14,
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderColor: COLORS.border,
   },
-  titlePreviewText: { color: "white", fontSize: 13, lineHeight: 18 },
+  titlePreviewText: { ...TYPE.subhead, color: COLORS.text },
+
   platformRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    backgroundColor: "#111111",
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1.5,
-    borderColor: "#2A2A2A",
-  },
-  platformRowDisconnected: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    backgroundColor: "#0A0A0A",
-    borderRadius: 14,
-    padding: 14,
+    minHeight: 60,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderWidth: 1,
-    borderColor: "#1A1A1A",
-    opacity: 0.7,
+    borderColor: COLORS.border,
   },
-  platformIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+  platformRowSelected: { borderColor: COLORS.primary, backgroundColor: COLORS.surfaceRaised },
+  platformMark: {
+    width: 40,
+    height: 40,
+    borderRadius: RADIUS.sm,
     alignItems: "center",
     justifyContent: "center",
   },
-  platformLabel: { flex: 1, color: "#AAAAAA", fontSize: 15, fontWeight: "600" },
-  platformLabelDisconnected: {
-    flex: 1,
-    color: "#444444",
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  connectedBadge: {
-    backgroundColor: "rgba(0,200,83,0.12)",
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  connectedText: { color: "#00C853", fontSize: 11, fontWeight: "600" },
-  connectBtn: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  connectBtnText: { color: "#555555", fontSize: 12, fontWeight: "600" },
+  ebayWordmark: { fontSize: 15, lineHeight: 18, fontWeight: "700", letterSpacing: -0.6 },
+  platformLabel: { ...TYPE.headline, flex: 1, color: COLORS.text },
+  connectText: { ...TYPE.subhead, fontWeight: "600", color: COLORS.primaryText },
   checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
+    width: 24,
+    height: 24,
+    borderRadius: RADIUS.xs,
     borderWidth: 2,
-    borderColor: "#333",
+    borderColor: COLORS.border,
     alignItems: "center",
     justifyContent: "center",
   },
+  checkboxSelected: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+
   priceInputWrapper: {
     flexDirection: "row",
     alignItems: "center",
-    marginHorizontal: 20,
-    backgroundColor: "#111111",
-    borderRadius: 16,
+    height: 72,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderColor: COLORS.border,
     paddingHorizontal: 20,
   },
   priceDollar: {
-    color: "#555555",
-    fontSize: 32,
-    fontWeight: "700",
-    marginRight: 4,
+    ...TYPE.title2,
+    color: COLORS.textMuted,
+    marginRight: 6,
   },
   priceInput: {
     flex: 1,
-    color: "white",
-    fontSize: 40,
-    fontWeight: "900",
-    paddingVertical: 16,
-  },
-  feeTable: {
-    backgroundColor: "#111111",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#2A2A2A",
-    overflow: "hidden",
-  },
-  feeRow: { flexDirection: "row", alignItems: "center", padding: 14, gap: 8 },
-  feeRowBorder: { borderBottomWidth: 1, borderBottomColor: "#2A2A2A" },
-  feeRowBest: { borderLeftWidth: 3, borderLeftColor: "#00C853" },
-  bestBadge: {
-    backgroundColor: "rgba(255,215,0,0.2)",
-    borderRadius: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  bestBadgeText: { color: "#FFD700", fontSize: 9, fontWeight: "700" },
-  feePlatform: { flex: 1, color: "#888888", fontSize: 14, fontWeight: "600" },
-  feeAmount: { color: "#E8001C", fontSize: 13, marginRight: 12 },
-  feeNet: {
-    color: "white",
-    fontSize: 15,
+    height: 72,
+    ...TYPE.tabular,
+    fontSize: 34,
     fontWeight: "700",
-    minWidth: 64,
-    textAlign: "right",
+    color: COLORS.text,
   },
-  bottomBar: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    padding: 20,
-    backgroundColor: "#000000",
-    borderTopWidth: 1,
-    borderTopColor: "#1A1A1A",
-  },
-  publishBtn: {
-    backgroundColor: "#0057FF",
-    height: 56,
-    borderRadius: 16,
+
+  chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: {
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.full,
     alignItems: "center",
     justifyContent: "center",
-  },
-  publishBtnDisabled: { backgroundColor: "#1A1A1A" },
-  publishBtnText: { color: "white", fontWeight: "700", fontSize: 16 },
-  chipBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: "#111111",
-    borderRadius: 20,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderColor: COLORS.border,
   },
-  chipBtnActive: {
-    backgroundColor: "rgba(0, 87, 255, 0.15)",
-    borderColor: "#0057FF",
-  },
-  chipBtnText: {
-    color: "#888888",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  chipBtnTextActive: {
-    color: "#0057FF",
-  },
-  descriptionWrapper: {
-    marginHorizontal: 20,
-    backgroundColor: "#111111",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#2A2A2A",
-    padding: 16,
-    minHeight: 120,
-  },
+  chipSelected: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  chipText: { ...TYPE.subhead, fontWeight: "600" },
+
   descriptionInput: {
-    color: "white",
-    fontSize: 15,
+    ...TYPE.body,
+    color: COLORS.text,
+    minHeight: 120,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 14,
     textAlignVertical: "top",
+  },
+
+  feeTable: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: "hidden",
+  },
+  feeRow: { flexDirection: "row", alignItems: "center", minHeight: 48, paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
+  feeRowBorder: { borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  feeHeader: { ...TYPE.caption, color: COLORS.textMuted },
+  feeAmountCol: { width: 84, textAlign: "right" },
+  feeNetCol: { width: 92, textAlign: "right" },
+  bestBadge: {
+    backgroundColor: COLORS.surfaceRaised,
+    borderRadius: RADIUS.xs,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  bestBadgeText: { ...TYPE.caption, fontWeight: "700", letterSpacing: 0.4, color: COLORS.success },
+  feePlatform: { ...TYPE.subhead, fontWeight: "600", color: COLORS.textSecondary },
+  feeAmount: { ...TYPE.footnote, ...TYPE.tabular, color: COLORS.dangerText },
+  feeNet: { ...TYPE.callout, ...TYPE.tabular, fontWeight: "700", color: COLORS.text },
+
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    backgroundColor: COLORS.background,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
   },
 });

@@ -2,7 +2,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import {
   View,
   Text,
-  TouchableOpacity,
   ScrollView,
   StyleSheet,
   Alert,
@@ -30,62 +29,104 @@ import {
   useProfile,
   useDeleteAccount,
 } from "../../src/hooks/useProfile";
-import { COLORS, SPACING, RADIUS, SHADOWS } from "../../src/constants/theme";
-import { Typography } from "../../src/components/ui/Typography";
-import { Surface } from "../../src/components/ui/Surface";
+import Constants from "expo-constants";
+import { COLORS, SPACING, RADIUS, TYPE, ICON_SIZE } from "../../src/constants/theme";
 import { CustomAlertModal } from "../../src/components/ui/CustomAlertModal";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { Button } from "../../src/components/ui/Button";
+import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
+import { SectionLabel } from "../../src/components/ui/SectionLabel";
 import Toast from "react-native-toast-message";
 
 const EBAY_AUTH_URL = process.env.EXPO_PUBLIC_EBAY_AUTH_URL || 'https://auth.ebay.com/oauth2/authorize';
 const EBAY_CLIENT_ID = process.env.EXPO_PUBLIC_EBAY_CLIENT_ID;
 const EBAY_RU_NAME = process.env.EXPO_PUBLIC_EBAY_RU_NAME;
 
+/** 15% tint of a token color, for small status and icon backgrounds. */
+const tint = (color: string) => `${color}26`;
+
+/** eBay's own red, used only for its logo mark (third-party brand color). */
+const EBAY_RED = "#E53238";
+
 function SettingsRow({
   icon,
   label,
   value,
+  trailing,
   onPress,
   isLast,
-  accentColor,
+  destructive,
 }: {
   icon: string;
   label: string;
   value?: string;
+  trailing?: React.ReactNode;
   onPress?: () => void;
   isLast?: boolean;
-  accentColor?: string;
+  destructive?: boolean;
 }) {
-  const isEmoji = !icon || icon.length <= 2 || /\p{Emoji}/u.test(icon);
   const isClickable = !!onPress;
+  const content = (
+    <>
+      <Ionicons
+        name={icon as keyof typeof Ionicons.glyphMap}
+        size={ICON_SIZE.md}
+        color={destructive ? COLORS.dangerText : COLORS.textSecondary}
+        style={styles.rowIcon}
+      />
+      <Text style={[styles.rowLabel, destructive && { color: COLORS.dangerText }]} numberOfLines={1}>
+        {label}
+      </Text>
+      {!!value && (
+        <Text style={styles.rowValue} numberOfLines={1}>
+          {value}
+        </Text>
+      )}
+      {trailing}
+      {isClickable && !destructive && (
+        <Ionicons name="chevron-forward" size={ICON_SIZE.sm} color={COLORS.textMuted} style={{ marginLeft: 4 }} />
+      )}
+    </>
+  );
+
+  if (!isClickable) {
+    return <View style={[styles.row, !isLast && styles.rowBorder]}>{content}</View>;
+  }
 
   return (
-    <TouchableOpacity
+    <Tappable
       style={[styles.row, !isLast && styles.rowBorder]}
       onPress={onPress}
-      disabled={!isClickable}
-      activeOpacity={isClickable ? 0.7 : 1}
+      pressScale={0.98}
+      hitSlop={0}
+      accessibilityLabel={value ? `${label}, ${value}` : label}
     >
-      {isEmoji ? (
-        <Typography variant="h3" style={styles.rowIcon}>{icon}</Typography>
-      ) : (
-        <Ionicons
-          name={icon as any}
-          size={20}
-          color={COLORS.zinc400}
-          style={{ marginRight: 12, width: 24, textAlign: "center" }}
-        />
-      )}
-      <Typography variant="body" weight="600" style={[{ flex: 1 }, accentColor && { color: accentColor }]}>
-        {label}
-      </Typography>
-      {value && <Typography variant="caption" color={COLORS.zinc400} style={styles.rowValue}>{value}</Typography>}
-      {isClickable && !accentColor && <Typography variant="h3" color={COLORS.zinc600}>›</Typography>}
-    </TouchableOpacity>
+      {content}
+    </Tappable>
+  );
+}
+
+/** Small connection status: green dot + "Connected", or a neutral "Connect". */
+function StatusPill({ connected }: { connected: boolean }) {
+  return (
+    <View
+      style={[
+        styles.pill,
+        connected
+          ? { backgroundColor: tint(COLORS.success), borderColor: tint(COLORS.success) }
+          : { backgroundColor: COLORS.surfaceRaised, borderColor: COLORS.border },
+      ]}
+    >
+      {connected && <View style={styles.pillDot} />}
+      <Text style={[styles.pillText, { color: connected ? COLORS.success : COLORS.textSecondary }]}>
+        {connected ? "Connected" : "Connect"}
+      </Text>
+    </View>
   );
 }
 
 function SectionCard({ children }: { children: React.ReactNode }) {
-  return <Surface variant="elevated" padding="none" style={styles.sectionCard}>{children}</Surface>;
+  return <View style={styles.sectionCard}>{children}</View>;
 }
 
 function MoreScreen() {
@@ -198,166 +239,162 @@ function MoreScreen() {
     setRefreshing(false);
   }, [queryClient]);
 
+  const avatarUri = localUri ?? profile?.photoUrl ?? user?.photoUrl;
+  const appVersion = Constants.expoConfig?.version ?? "1.0.0";
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }} edges={["top"]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 32 }}
+        contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={COLORS.primary}
+            tintColor={COLORS.primaryText}
             colors={[COLORS.primary]}
           />
         }
       >
-        <View style={styles.header}>
-          <Typography variant="h1" weight="800">More</Typography>
-        </View>
+        <ScreenHeader title="More" size="large" leading="none" />
 
-        {/* Profile card */}
-        <Surface variant="glass" style={styles.profileCard}>
-          <TouchableOpacity
-            onPress={handlePickAvatar}
-            style={styles.profileAvatar}
-          >
-            {(localUri ?? profile?.photoUrl ?? user?.photoUrl) ? (
-              <Image
-                source={{ uri: (localUri ?? profile?.photoUrl ?? user?.photoUrl) as string }}
-                style={[StyleSheet.absoluteFill, { borderRadius: 28 }]}
-                resizeMode="cover"
-              />
-            ) : (
-              <Typography variant="h3" weight="800" color={COLORS.white}>{initials}</Typography>
-            )}
-            {isUploadingAvatar && (
-              <View
-                style={[
-                  StyleSheet.absoluteFill,
-                  {
-                    backgroundColor: "rgba(0,0,0,0.5)",
-                    borderRadius: 28,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  },
-                ]}
-              >
-                <ActivityIndicator color={COLORS.white} size="small" />
-              </View>
-            )}
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Typography variant="body" weight="800">
-                {profile?.displayName ?? user?.displayName ?? user?.email}
-              </Typography>
-              <View style={styles.proBadge}>
-                <Typography variant="caption" weight="800" color={COLORS.primaryLight} style={{ fontSize: 9 }}>
-                  {user?.role?.toUpperCase()}
-                </Typography>
-              </View>
-            </View>
-            <Typography variant="caption" color={COLORS.zinc500} style={{ marginTop: 2 }}>{user?.email}</Typography>
-          </View>
-          <TouchableOpacity onPress={() => router.push("/settings")}>
-            <Typography variant="body" weight="700" color={COLORS.primaryLight}>Edit</Typography>
-          </TouchableOpacity>
-        </Surface>
-
-        {/* Platforms */}
-        <Typography variant="label" color={COLORS.zinc500} style={styles.sectionLabel}>MARKETPLACE CONNECTIONS</Typography>
-        <SectionCard>
-          {(() => {
-            const ebayConnection = connectedPlatforms.find((c: any) => c.platform === 'ebay');
-            const isEbayConnected = !!ebayConnection && ebayConnection.isActive;
-            return (
-              <SettingsRow
-                icon="cart-outline"
-                label="eBay"
-                value={isEbayConnected ? "🟢 Connected" : "⚫ Connect"}
-                onPress={() => {
-                  if (isEbayConnected) {
-                    setShowDisconnectEbayModal(true);
-                  } else {
-                    setShowEbayModal(true);
-                  }
-                }}
-                isLast
-              />
-            );
-          })()}
-        </SectionCard>
-
-        {/* Payments */}
-        {paymentMethods && paymentMethods.length > 0 && (
-          <>
-            <Typography variant="label" color={COLORS.zinc500} style={styles.sectionLabel}>PAYMENT METHODS</Typography>
-            <SectionCard>
-              {paymentMethods.map((pm, i) => (
-                <SettingsRow
-                  key={pm.id}
-                  icon={paymentMethodIcon(pm.type)}
-                  label={pm.type.charAt(0).toUpperCase() + pm.type.slice(1)}
-                  value={pm.handle}
-                  isLast={i === paymentMethods.length - 1}
+        <View style={styles.body}>
+          {/* Profile card */}
+          <View style={styles.profileCard}>
+            <Tappable
+              onPress={handlePickAvatar}
+              pressScale={0.94}
+              accessibilityLabel="Change profile photo"
+              style={styles.profileAvatar}
+            >
+              {avatarUri ? (
+                <Image
+                  source={{ uri: avatarUri as string }}
+                  style={[StyleSheet.absoluteFill, { borderRadius: 28 }]}
+                  resizeMode="cover"
                 />
-              ))}
-            </SectionCard>
-          </>
-        )}
+              ) : (
+                <Text style={styles.avatarText}>{initials}</Text>
+              )}
+              {isUploadingAvatar && (
+                <View style={styles.avatarBusy}>
+                  <ActivityIndicator color={COLORS.white} size="small" />
+                </View>
+              )}
+            </Tappable>
+            <View style={{ flex: 1 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Text style={styles.profileName} numberOfLines={1}>
+                  {profile?.displayName ?? user?.displayName ?? user?.email}
+                </Text>
+                {!!user?.role && (
+                  <View style={styles.roleBadge}>
+                    <Text style={styles.roleBadgeText}>{user.role.toUpperCase()}</Text>
+                  </View>
+                )}
+              </View>
+              <Text style={styles.profileEmail} numberOfLines={1}>
+                {user?.email}
+              </Text>
+            </View>
+            <Tappable onPress={() => router.push("/settings")} accessibilityLabel="Edit profile" style={styles.editBtn}>
+              <Text style={styles.editText}>Edit</Text>
+            </Tappable>
+          </View>
 
-        {/* App */}
-        <Typography variant="label" color={COLORS.zinc500} style={styles.sectionLabel}>SUPPORT & SETTINGS</Typography>
-        <SectionCard>
-          <SettingsRow
-            icon="person-circle-outline"
-            label="Account Settings & Profile"
-            onPress={() => router.push("/settings")}
-          />
-          <SettingsRow
-            icon="notifications-outline"
-            label="Notification Preferences"
-            onPress={() => router.push("/notifications/preferences")}
-          />
-          <SettingsRow
-            icon="help-circle-outline"
-            label="Help & Support"
-            onPress={() => router.push("/about")}
-          />
-          <SettingsRow
-            icon="document-text-outline"
-            label="Privacy & Terms"
-            onPress={() => router.push("/about")}
-          />
-          <SettingsRow 
-            icon="phone-portrait-outline" 
-            label="Version" 
-            value="1.0.0" 
-            isLast 
-          />
-        </SectionCard>
+          {/* Marketplaces */}
+          <SectionLabel>Marketplaces</SectionLabel>
+          <SectionCard>
+            {(() => {
+              const ebayConnection = connectedPlatforms.find((c: any) => c.platform === 'ebay');
+              const isEbayConnected = !!ebayConnection && ebayConnection.isActive;
+              return (
+                <SettingsRow
+                  icon="cart-outline"
+                  label="eBay"
+                  trailing={<StatusPill connected={isEbayConnected} />}
+                  onPress={() => {
+                    if (isEbayConnected) {
+                      setShowDisconnectEbayModal(true);
+                    } else {
+                      setShowEbayModal(true);
+                    }
+                  }}
+                  isLast
+                />
+              );
+            })()}
+          </SectionCard>
 
-        {/* Account Actions */}
-        <Typography variant="label" color={COLORS.zinc500} style={styles.sectionLabel}>ACCOUNT ACTIONS</Typography>
-        <SectionCard>
-          <SettingsRow
-            icon="trash-outline"
-            label="Delete Account"
-            onPress={() => setShowDeleteModal(true)}
-            accentColor={COLORS.destructive}
-            isLast
-          />
-        </SectionCard>
+          {/* Payments */}
+          {paymentMethods && paymentMethods.length > 0 && (
+            <>
+              <SectionLabel>Payment methods</SectionLabel>
+              <SectionCard>
+                {paymentMethods.map((pm, i) => (
+                  <SettingsRow
+                    key={pm.id}
+                    icon={paymentMethodIcon(pm.type)}
+                    label={pm.type.charAt(0).toUpperCase() + pm.type.slice(1)}
+                    value={pm.handle}
+                    isLast={i === paymentMethods.length - 1}
+                  />
+                ))}
+              </SectionCard>
+            </>
+          )}
 
-        {/* Logout */}
-        <TouchableOpacity
-          style={styles.logoutBtn}
-          onPress={handleLogout}
-          activeOpacity={0.8}
-        >
-          <Typography variant="body" weight="800" color={COLORS.destructive}>Sign Out</Typography>
-        </TouchableOpacity>
+          {/* App */}
+          <SectionLabel>Settings and support</SectionLabel>
+          <SectionCard>
+            <SettingsRow
+              icon="person-circle-outline"
+              label="Account and profile"
+              onPress={() => router.push("/settings")}
+            />
+            <SettingsRow
+              icon="notifications-outline"
+              label="Notifications"
+              onPress={() => router.push("/notifications/preferences")}
+            />
+            <SettingsRow
+              icon="help-circle-outline"
+              label="Help and support"
+              onPress={() => router.push("/about")}
+            />
+            <SettingsRow
+              icon="document-text-outline"
+              label="Privacy and terms"
+              onPress={() => router.push("/about")}
+            />
+            <SettingsRow
+              icon="information-circle-outline"
+              label="Version"
+              value={appVersion}
+              isLast
+            />
+          </SectionCard>
+
+          {/* Sign out */}
+          <Button
+            label="Sign out"
+            variant="secondary"
+            icon="log-out-outline"
+            onPress={handleLogout}
+            style={{ marginTop: SPACING.lg }}
+          />
+
+          {/* Delete account */}
+          <View style={[styles.sectionCard, { marginTop: 12 }]}>
+            <SettingsRow
+              icon="trash-outline"
+              label="Delete account"
+              onPress={() => setShowDeleteModal(true)}
+              destructive
+              isLast
+            />
+          </View>
+        </View>
       </ScrollView>
 
       {/* eBay Connection Features Modal */}
@@ -370,42 +407,40 @@ function MoreScreen() {
         <Pressable style={modalStyles.overlay} onPress={() => setShowEbayModal(false)}>
           <Pressable style={modalStyles.content}>
             <View style={modalStyles.header}>
-              <Ionicons name="cart" size={26} color="#E53238" />
-              <Text style={modalStyles.title}>eBay Connection</Text>
-            </View>
-
-            <View style={modalStyles.devBadge}>
-              <Text style={modalStyles.devBadgeText}>Available features</Text>
+              <View style={modalStyles.logoBadge}>
+                <Ionicons name="cart" size={ICON_SIZE.md} color={EBAY_RED} />
+              </View>
+              <Text style={modalStyles.title}>eBay connection</Text>
             </View>
 
             <Text style={modalStyles.subtitle}>
-              Connect eBay to pull live sold and active comps used in deal valuation:
+              Connect eBay to see recent sold and active prices while you value a deal.
             </Text>
 
+            <Text style={modalStyles.overline}>Available features</Text>
             <View style={modalStyles.featureList}>
               <View style={modalStyles.featureRow}>
-                <Text style={modalStyles.featureIcon}>📊</Text>
+                <View style={modalStyles.featureIcon}>
+                  <Ionicons name="stats-chart-outline" size={ICON_SIZE.md} color={COLORS.primaryText} />
+                </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={modalStyles.featureTitle}>Live Market Comps</Text>
-                  <Text style={modalStyles.featureDesc}>Fetches eBay sold and active listings to power deal valuation.</Text>
+                  <Text style={modalStyles.featureTitle}>Live prices</Text>
+                  <Text style={modalStyles.featureDesc}>Pulls eBay sold and active listings to help price your deals.</Text>
                 </View>
               </View>
 
               <View style={modalStyles.featureRow}>
-                <Text style={modalStyles.featureIcon}>🔐</Text>
+                <View style={modalStyles.featureIcon}>
+                  <Ionicons name="lock-closed-outline" size={ICON_SIZE.md} color={COLORS.primaryText} />
+                </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={modalStyles.featureTitle}>Secure OAuth Link</Text>
-                  <Text style={modalStyles.featureDesc}>Connect your eBay account with official OAuth for authorized comps access.</Text>
+                  <Text style={modalStyles.featureTitle}>Secure sign-in</Text>
+                  <Text style={modalStyles.featureDesc}>You sign in on eBay's own page, so your eBay password stays with eBay.</Text>
                 </View>
               </View>
             </View>
 
-            <TouchableOpacity
-              style={modalStyles.connectBtn}
-              onPress={() => setShowEbayModal(false)}
-            >
-              <Text style={modalStyles.connectBtnText}>Got It, Thanks!</Text>
-            </TouchableOpacity>
+            <Button label="Got it" variant="primary" onPress={() => setShowEbayModal(false)} />
           </Pressable>
         </Pressable>
       </Modal>
@@ -413,9 +448,9 @@ function MoreScreen() {
       {/* Sign Out Custom Alert Modal */}
       <CustomAlertModal
         visible={showLogoutModal}
-        title="Sign Out"
-        message="Are you sure you want to sign out of your dealer account?"
-        confirmText="Sign Out"
+        title="Sign out?"
+        message="You can sign back in any time with the same account."
+        confirmText="Sign out"
         cancelText="Cancel"
         iconName="log-out-outline"
         variant="danger"
@@ -430,7 +465,7 @@ function MoreScreen() {
       <CustomAlertModal
         visible={showDisconnectEbayModal}
         title="Disconnect eBay?"
-        message="This will disconnect your active eBay marketplace integration."
+        message="RSL Cards will stop pulling eBay prices until you connect again."
         confirmText="Disconnect"
         cancelText="Cancel"
         iconName="link-outline"
@@ -445,9 +480,9 @@ function MoreScreen() {
       {/* Delete Account Custom Alert Modal */}
       <CustomAlertModal
         visible={showDeleteModal}
-        title="Delete Account?"
-        message="Are you sure you want to delete your account? All your inventory cards, transactions, daily logs, and dealer settings will be permanently erased. This action is irreversible."
-        confirmText={isDeletingAccount ? "Deleting..." : "Permanently Delete"}
+        title="Delete account?"
+        message="This permanently erases your inventory, transactions, show logs and settings. It can't be undone."
+        confirmText={isDeletingAccount ? "Deleting..." : "Delete forever"}
         cancelText="Cancel"
         iconName="trash-outline"
         variant="danger"
@@ -461,50 +496,36 @@ function MoreScreen() {
 const modalStyles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.8)",
+    backgroundColor: "rgba(0,0,0,0.7)",
     justifyContent: "center",
     alignItems: "center",
     padding: 20,
   },
   content: {
     width: "100%",
-    backgroundColor: "#161618",
-    borderRadius: 20,
-    padding: 24,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.xl,
+    padding: SPACING.lg,
     borderWidth: 1,
-    borderColor: "#2D2D30",
+    borderColor: COLORS.border,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    marginBottom: 8,
-  },
-  devBadge: {
-    alignSelf: "flex-start",
-    backgroundColor: "rgba(230, 81, 0, 0.15)",
-    borderWidth: 1,
-    borderColor: "rgba(230, 81, 0, 0.4)",
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    gap: 12,
     marginBottom: 12,
   },
-  devBadgeText: {
-    color: "#FF9800",
-    fontSize: 11,
-    fontWeight: "700",
+  logoBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.surfaceRaised,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  title: {
-    color: "white",
-    fontSize: 17,
-    fontWeight: "700",
-  },
-  subtitle: {
-    color: "#888888",
-    fontSize: 13,
-    marginBottom: 20,
-  },
+  title: { ...TYPE.title3, color: COLORS.text },
+  subtitle: { ...TYPE.subhead, color: COLORS.textSecondary, marginBottom: 20 },
+  overline: { ...TYPE.overline, color: COLORS.textMuted, marginBottom: 12 },
   featureList: {
     gap: 16,
     marginBottom: 24,
@@ -515,99 +536,92 @@ const modalStyles = StyleSheet.create({
     gap: 12,
   },
   featureIcon: {
-    fontSize: 20,
-  },
-  featureTitle: {
-    color: "white",
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  featureDesc: {
-    color: "#888888",
-    fontSize: 12,
-    marginTop: 2,
-    lineHeight: 16,
-  },
-  connectBtn: {
-    backgroundColor: "#E53238",
-    height: 50,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 10,
-  },
-  connectBtnText: {
-    color: "white",
-    fontSize: 15,
-    fontWeight: "700",
-  },
-  cancelBtn: {
-    height: 44,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: tint(COLORS.primary),
     alignItems: "center",
     justifyContent: "center",
   },
-  cancelBtnText: {
-    color: "#888888",
-    fontSize: 14,
-    fontWeight: "600",
-  },
+  featureTitle: { ...TYPE.subhead, fontWeight: "600", color: COLORS.text },
+  featureDesc: { ...TYPE.footnote, color: COLORS.textSecondary, marginTop: 2 },
 });
 
 export default MoreScreen;
 
 const styles = StyleSheet.create({
-  header: { paddingHorizontal: SPACING.lg, paddingTop: SPACING.sm, paddingBottom: SPACING.sm },
+  // Leaves room for the floating "Ask RSL" button above the tab bar.
+  scrollContent: { paddingBottom: 140 },
+  body: { paddingHorizontal: 20 },
   profileCard: {
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.md,
-    marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.xl,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.md,
+    marginTop: 4,
   },
   profileAvatar: {
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: COLORS.destructive,
+    backgroundColor: COLORS.surfaceRaised,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
   },
-  proBadge: {
-    backgroundColor: 'rgba(79,70,229,0.15)',
-    borderRadius: RADIUS.sm,
+  avatarText: { ...TYPE.title3, color: COLORS.text },
+  avatarBusy: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  profileName: { ...TYPE.headline, color: COLORS.text, flexShrink: 1 },
+  profileEmail: { ...TYPE.footnote, color: COLORS.textMuted, marginTop: 2 },
+  roleBadge: {
+    backgroundColor: COLORS.surfaceRaised,
+    borderRadius: RADIUS.xs,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderWidth: 1,
-    borderColor: 'rgba(79,70,229,0.3)',
+    borderColor: COLORS.border,
   },
-  sectionLabel: {
-    paddingHorizontal: SPACING.lg,
-    marginBottom: SPACING.sm,
-    marginTop: SPACING.sm,
-  },
+  roleBadgeText: { ...TYPE.caption, fontWeight: "600", letterSpacing: 0.4, color: COLORS.textSecondary },
+  editBtn: { minWidth: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  editText: { ...TYPE.callout, fontWeight: "600", color: COLORS.primaryText },
   sectionCard: {
-    marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.lg,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: "hidden",
   },
   row: {
     flexDirection: "row",
     alignItems: "center",
-    height: 52,
+    minHeight: 52,
     paddingHorizontal: SPACING.md,
   },
   rowBorder: { borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  rowIcon: { marginRight: 12, width: 26 },
-  rowValue: { marginRight: 8 },
-  logoutBtn: {
-    marginHorizontal: SPACING.lg,
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.md,
-    height: 52,
+  rowIcon: { marginRight: 12, width: 24, textAlign: "center" },
+  rowLabel: { ...TYPE.body, color: COLORS.text, flex: 1 },
+  rowValue: { ...TYPE.subhead, color: COLORS.textMuted, marginLeft: 8, flexShrink: 1, textAlign: "right" },
+  pill: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    height: 26,
+    borderRadius: RADIUS.full,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    marginTop: SPACING.lg,
   },
+  pillDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.success },
+  pillText: { ...TYPE.caption, fontWeight: "600" },
 });

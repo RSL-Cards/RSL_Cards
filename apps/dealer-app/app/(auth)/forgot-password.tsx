@@ -4,16 +4,76 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
+  TextInputProps,
+  StyleProp,
+  TextStyle,
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  ActivityIndicator,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useForgotPassword, useResetPassword } from "../../src/hooks/useAuth";
 import { Ionicons } from "@expo/vector-icons";
+
+import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../../src/constants/theme";
+import { Button } from "../../src/components/ui/Button";
+import { IconButton } from "../../src/components/ui/IconButton";
+import { Tappable } from "../../src/components/ui/Tappable";
+
+type FieldProps = TextInputProps & {
+  label: string;
+  /** When set, the field shows an eye button that reveals the password. */
+  onToggleReveal?: () => void;
+  revealed?: boolean;
+  inputStyle?: StyleProp<TextStyle>;
+};
+
+/** Overline label + 48pt input on surface; border lightens while focused. */
+function Field({ label, onToggleReveal, revealed, inputStyle, onFocus, onBlur, editable, ...rest }: FieldProps) {
+  const [focused, setFocused] = useState(false);
+  const hasToggle = !!onToggleReveal;
+  return (
+    <View>
+      <Text style={styles.label}>{label}</Text>
+      <View
+        style={[
+          styles.inputWrap,
+          hasToggle && { paddingRight: 2 },
+          focused && styles.inputWrapFocused,
+          editable === false && styles.inputWrapDisabled,
+        ]}
+      >
+        <TextInput
+          {...rest}
+          editable={editable}
+          secureTextEntry={hasToggle ? !revealed : rest.secureTextEntry}
+          placeholderTextColor={COLORS.textMuted}
+          selectionColor={COLORS.primaryText}
+          accessibilityLabel={label}
+          style={[styles.input, inputStyle]}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            onBlur?.(e);
+          }}
+        />
+        {hasToggle && (
+          <IconButton
+            icon={revealed ? "eye-off-outline" : "eye-outline"}
+            label={revealed ? "Hide password" : "Show password"}
+            onPress={onToggleReveal!}
+            color={COLORS.textSecondary}
+            size={ICON_SIZE.md}
+          />
+        )}
+      </View>
+    </View>
+  );
+}
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
@@ -64,152 +124,120 @@ export default function ForgotPasswordScreen() {
     ? ((sendError as any)?.response?.data?.message || (resetError as any)?.response?.data?.message || "Something went wrong")
     : null;
 
+  const actionDisabled =
+    step === "email"
+      ? !email
+      : !otp || !newPassword || !confirmPassword || newPassword !== confirmPassword || newPassword.length < 8;
+
   return (
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
+        <View style={styles.topBar}>
+          <IconButton icon="chevron-back" label="Back" onPress={() => router.back()} />
+        </View>
+
         <ScrollView
           contentContainerStyle={{ flexGrow: 1 }}
           keyboardShouldPersistTaps="handled"
         >
-          <TouchableOpacity
-            style={styles.backBtn}
-            onPress={() => router.back()}
-          >
-            <Text style={styles.backText}>‹ Back</Text>
-          </TouchableOpacity>
-
           <View style={styles.content}>
-            <Text style={styles.title}>
-              {step === "email" ? "Forgot Password" : "Enter OTP"}
+            <Text style={styles.title} accessibilityRole="header">
+              {step === "email" ? "Forgot Password" : "Check Your Email"}
             </Text>
             <Text style={styles.subtitle}>
               {step === "email"
-                ? "Enter your email to receive a reset code"
+                ? "Enter your email and we'll send you a code to reset your password."
                 : `We sent a 6-digit code to ${email}`}
             </Text>
 
             <View style={styles.form}>
               {step === "email" ? (
-                <>
-                  <Text style={styles.label}>EMAIL ADDRESS</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="Email address"
-                    placeholderTextColor="#555555"
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    editable={!isPending}
-                  />
-                </>
+                <Field
+                  label="Email address"
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="you@example.com"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  editable={!isPending}
+                />
               ) : (
                 <>
-                  <Text style={styles.label}>6-DIGIT OTP CODE</Text>
-                  <TextInput
-                    style={styles.input}
+                  <Field
+                    label="6-digit code"
                     value={otp}
                     onChangeText={setOtp}
                     placeholder="000000"
-                    placeholderTextColor="#555555"
                     keyboardType="number-pad"
                     maxLength={6}
+                    textContentType="oneTimeCode"
                     editable={!isPending}
+                    inputStyle={styles.codeInput}
                   />
 
                   <View style={{ height: 20 }} />
 
-                  <Text style={styles.label}>NEW PASSWORD</Text>
-                  <View style={styles.passwordRow}>
-                    <TextInput
-                      style={[styles.input, { flex: 1, paddingRight: 48 }]}
-                      value={newPassword}
-                      onChangeText={setNewPassword}
-                      placeholder="••••••••"
-                      placeholderTextColor="#555555"
-                      secureTextEntry={!showPw}
-                      editable={!isPending}
-                    />
-                    <TouchableOpacity
-                      style={styles.eyeBtn}
-                      onPress={() => setShowPw(!showPw)}
-                    >
-                      <Ionicons
-                        name={showPw ? "eye-off-outline" : "eye-outline"}
-                        size={20}
-                        color="#888888"
-                      />
-                    </TouchableOpacity>
-                  </View>
+                  <Field
+                    label="New password"
+                    value={newPassword}
+                    onChangeText={setNewPassword}
+                    placeholder="At least 8 characters"
+                    autoComplete="new-password"
+                    editable={!isPending}
+                    revealed={showPw}
+                    onToggleReveal={() => setShowPw(!showPw)}
+                  />
 
                   <View style={{ height: 20 }} />
 
-                  <Text style={styles.label}>CONFIRM PASSWORD</Text>
-                  <View style={styles.passwordRow}>
-                    <TextInput
-                      style={[styles.input, { flex: 1, paddingRight: 48 }]}
-                      value={confirmPassword}
-                      onChangeText={setConfirmPassword}
-                      placeholder="••••••••"
-                      placeholderTextColor="#555555"
-                      secureTextEntry={!showConfirmPw}
-                      editable={!isPending}
-                    />
-                    <TouchableOpacity
-                      style={styles.eyeBtn}
-                      onPress={() => setShowConfirmPw(!showConfirmPw)}
-                    >
-                      <Ionicons
-                        name={showConfirmPw ? "eye-off-outline" : "eye-outline"}
-                        size={20}
-                        color="#888888"
-                      />
-                    </TouchableOpacity>
-                  </View>
+                  <Field
+                    label="Confirm password"
+                    value={confirmPassword}
+                    onChangeText={setConfirmPassword}
+                    placeholder="Type it again"
+                    autoComplete="new-password"
+                    editable={!isPending}
+                    revealed={showConfirmPw}
+                    onToggleReveal={() => setShowConfirmPw(!showConfirmPw)}
+                  />
 
-                  {newPassword && confirmPassword && newPassword !== confirmPassword && (
+                  {newPassword && confirmPassword && newPassword !== confirmPassword ? (
                     <Text style={styles.hintText}>Passwords do not match</Text>
-                  )}
-                  {newPassword && newPassword.length < 8 && (
+                  ) : null}
+                  {newPassword && newPassword.length < 8 ? (
                     <Text style={styles.hintText}>Password must be at least 8 characters</Text>
-                  )}
+                  ) : null}
                 </>
               )}
 
               {errorMsg ? (
-                <Text style={styles.errorText}>{errorMsg}</Text>
+                <View style={styles.errorRow} accessibilityLiveRegion="polite">
+                  <Ionicons name="alert-circle" size={ICON_SIZE.sm} color={COLORS.dangerText} />
+                  <Text style={styles.errorText}>{errorMsg}</Text>
+                </View>
               ) : null}
 
-              <TouchableOpacity
-                style={[
-                  styles.actionBtn,
-                  (step === "email" ? !email : !otp || !newPassword || !confirmPassword || newPassword !== confirmPassword || newPassword.length < 8) &&
-                    styles.actionBtnDisabled,
-                ]}
+              <Button
+                label={step === "email" ? "Send code" : "Reset Password"}
+                variant="primary"
                 onPress={step === "email" ? handleSendOtp : handleResetPassword}
-                disabled={isPending || (step === "email" ? !email : !otp || !newPassword || !confirmPassword || newPassword !== confirmPassword || newPassword.length < 8)}
-                activeOpacity={0.85}
-              >
-                {isPending ? (
-                  <ActivityIndicator color="white" />
-                ) : (
-                  <Text style={styles.actionBtnText}>
-                    {step === "email" ? "Send OTP" : "Reset Password"}
-                  </Text>
-                )}
-              </TouchableOpacity>
+                disabled={actionDisabled}
+                loading={isPending}
+                style={{ marginTop: 24 }}
+              />
 
               {step === "otp" && (
-                <TouchableOpacity
-                  style={styles.resendBtn}
+                <Tappable
+                  style={styles.secondaryLink}
                   onPress={() => setStep("email")}
                   disabled={isPending}
                 >
-                  <Text style={styles.resendText}>← Use different email</Text>
-                </TouchableOpacity>
+                  <Text style={styles.linkText}>Use a different email</Text>
+                </Tappable>
               )}
             </View>
           </View>
@@ -220,59 +248,64 @@ export default function ForgotPasswordScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#000000" },
-  backBtn: { paddingHorizontal: 20, paddingTop: 12 },
-  backText: { color: "white", fontSize: 18 },
-  content: { paddingHorizontal: 24, paddingTop: 40, flex: 1 },
-  title: { fontSize: 28, fontWeight: "700", color: "white" },
-  subtitle: { color: "#888888", fontSize: 14, marginTop: 8 },
-  form: { marginTop: 40 },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  topBar: { height: 56, paddingHorizontal: 8, justifyContent: "center" },
+  content: { paddingHorizontal: 20, paddingTop: 8, flex: 1 },
+  title: { ...TYPE.title1, color: COLORS.text },
+  subtitle: { ...TYPE.subhead, color: COLORS.textSecondary, marginTop: 6 },
+  form: { marginTop: 32 },
   label: {
-    fontSize: 12,
-    color: "#888888",
-    fontWeight: "600",
-    letterSpacing: 1,
+    ...TYPE.overline,
+    color: COLORS.textMuted,
     marginBottom: 8,
   },
-  input: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 12,
-    height: 52,
-    paddingHorizontal: 16,
-    color: "white",
-    fontSize: 15,
-    borderWidth: 1,
-    borderColor: "#2A2A2A",
-  },
-  passwordRow: {
-    position: "relative",
+  inputWrap: {
+    height: 48,
     flexDirection: "row",
     alignItems: "center",
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingLeft: 16,
+    paddingRight: 16,
   },
-  eyeBtn: { position: "absolute", right: 14, zIndex: 1 },
-  errorText: {
-    color: "#E8001C",
-    fontSize: 13,
-    marginTop: 16,
+  inputWrapFocused: {
+    borderColor: COLORS.textSecondary,
+  },
+  inputWrapDisabled: {
+    opacity: 0.6,
+  },
+  input: {
+    flex: 1,
+    height: "100%",
+    color: COLORS.text,
+    fontSize: 16,
+    paddingVertical: 0,
+  },
+  codeInput: {
     textAlign: "center",
+    letterSpacing: 8,
+    fontSize: 22,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
   hintText: {
-    color: "#E8001C",
-    fontSize: 13,
+    ...TYPE.footnote,
+    color: COLORS.dangerText,
     marginTop: 8,
   },
-  actionBtn: {
-    marginTop: 32,
-    backgroundColor: "#E8001C",
-    height: 56,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
+  errorRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginTop: 16,
   },
-  actionBtnDisabled: {
-    backgroundColor: "#4A0008",
+  errorText: {
+    ...TYPE.footnote,
+    color: COLORS.dangerText,
+    flex: 1,
   },
-  actionBtnText: { color: "white", fontWeight: "700", fontSize: 16 },
-  resendBtn: { alignSelf: "center", marginTop: 20 },
-  resendText: { color: "#0057FF", fontSize: 14 },
+  secondaryLink: { alignSelf: "center", minHeight: 44, justifyContent: "center", marginTop: 12, paddingHorizontal: 12 },
+  linkText: { ...TYPE.subhead, fontWeight: "600", color: COLORS.primaryText },
 });

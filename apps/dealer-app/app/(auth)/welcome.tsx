@@ -1,45 +1,44 @@
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { View, Text, TouchableOpacity, StyleSheet, Image, Platform } from 'react-native'
+import { View, Text, StyleSheet, Image, Platform } from 'react-native'
 import { useRouter } from 'expo-router'
 import { AntDesign } from '@expo/vector-icons'
 import { useGoogleAuth, useAppleAuth } from "../../src/hooks/useAuth";
+import { COLORS, RADIUS, TYPE } from "../../src/constants/theme";
+import { Button } from "../../src/components/ui/Button";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { FadeInView } from "../../src/components/ui/FadeInView";
+
 export default function WelcomeScreen() {
   const router = useRouter()
   const { promptGoogleSignIn, request } = useGoogleAuth();
   const { signInWithApple } = useAppleAuth();
   return (
     <SafeAreaView style={styles.container}>
-      {/* Logo Card */}
-      <View style={styles.centerContent}>
+      {/* Logo */}
+      <FadeInView style={styles.centerContent} offset={12}>
         <Image
           source={process.env.EXPO_PUBLIC_LOGO_URL ? { uri: process.env.EXPO_PUBLIC_LOGO_URL } : require('../../assets/rslicon.jpeg')}
-          style={{ width: 160, height: 160, borderRadius: 24 }}
+          style={styles.logo}
           resizeMode="contain"
+          accessibilityLabel="RSL Cards"
         />
         <Text style={styles.tagline}>Run. Sell. Log.</Text>
-      </View>
+      </FadeInView>
 
-      {/* Bottom Buttons */}
-      <View style={styles.bottomSection}>
-        <TouchableOpacity
-          style={styles.createBtn}
+      {/* Actions */}
+      <FadeInView style={styles.bottomSection} delay={120}>
+        <Button
+          label="Create Account"
+          variant="primary"
           onPress={() => router.push('/(auth)/register')}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.createBtnText}>Create Account</Text>
-        </TouchableOpacity>
+        />
 
-        <View style={{ height: 12 }} />
-
-        <TouchableOpacity
-          style={styles.signInBtn}
+        <Button
+          label="Sign In"
+          variant="secondary"
           onPress={() => router.push('/(auth)/login')}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.signInBtnText}>Sign In</Text>
-        </TouchableOpacity>
-
-        <View style={{ height: 16 }} />
+          style={{ marginTop: 12 }}
+        />
 
         <View style={styles.dividerRow}>
           <View style={styles.dividerLine} />
@@ -47,45 +46,27 @@ export default function WelcomeScreen() {
           <View style={styles.dividerLine} />
         </View>
 
-        <View style={{ height: 16 }} />
-
-        <TouchableOpacity
+        <Tappable
           style={styles.socialBtn}
-          activeOpacity={0.85}
           disabled={!request}
           onPress={() => promptGoogleSignIn()}
+          accessibilityLabel="Continue with Google"
         >
-          <View style={styles.socialInner}>
-            <View style={styles.socialIconWrap}>
-              <AntDesign name="google" size={22} color="#FFFFFF" style={{ marginBottom: 2 }} />
-            </View>
-            <Text style={styles.socialBtnText}>
-              Continue with Google
-            </Text>
-          </View>
-        </TouchableOpacity>
+          <AntDesign name="google" size={18} color={COLORS.text} />
+          <Text style={styles.socialBtnText}>Continue with Google</Text>
+        </Tappable>
 
         {Platform.OS === "ios" && (
-          <>
-            <View style={{ height: 10 }} />
-
-            <TouchableOpacity
-              style={styles.socialBtn}
-              activeOpacity={0.85}
-              onPress={signInWithApple}
-            >
-              <View style={styles.socialInner}>
-                <View style={styles.socialIconWrap}>
-                  <AntDesign name="apple" size={22} color="#FFFFFF" style={{ marginBottom: 2 }} />
-                </View>
-                <Text style={styles.socialBtnText}>
-                  Continue with Apple
-                </Text>
-              </View>
-            </TouchableOpacity>
-          </>
+          <Tappable
+            style={[styles.socialBtn, { marginTop: 12 }]}
+            onPress={signInWithApple}
+            accessibilityLabel="Continue with Apple"
+          >
+            <AntDesign name="apple" size={18} color={COLORS.text} />
+            <Text style={styles.socialBtnText}>Continue with Apple</Text>
+          </Tappable>
         )}
-      </View>
+      </FadeInView>
     </SafeAreaView>
   )
 }
@@ -93,7 +74,7 @@ export default function WelcomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: COLORS.background,
     justifyContent: 'space-between',
   },
   centerContent: {
@@ -101,112 +82,50 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cardFrame: {
-    borderWidth: 2,
-    borderColor: 'white',
-    borderRadius: 12,
-    width: 200,
-    height: 280,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cardTopLine: {
-    height: 2,
-    width: '70%',
-    backgroundColor: 'white',
-    marginBottom: 20,
-    position: 'absolute',
-    top: 30,
-  },
-  rslText: {
-    fontSize: 72,
-    fontWeight: '900',
-    fontStyle: 'italic',
-    color: 'white',
-    lineHeight: 76,
-  },
-  cardsText: {
-    fontSize: 16,
-    letterSpacing: 10,
-    color: '#E8001C',
-    fontWeight: '700',
-    marginTop: 4,
+  logo: {
+    width: 144,
+    height: 144,
+    borderRadius: RADIUS.xl,
   },
   tagline: {
-    fontSize: 13,
-    color: '#888888',
-    letterSpacing: 3,
+    ...TYPE.subhead,
+    color: COLORS.textSecondary,
+    letterSpacing: 2,
     marginTop: 16,
   },
   bottomSection: {
-    paddingBottom: 40,
-    paddingHorizontal: 24,
-  },
-  createBtn: {
-    backgroundColor: '#E8001C',
-    height: 56,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  createBtnText: {
-    color: 'white',
-    fontWeight: '700',
-    fontSize: 16,
-  },
-  signInBtn: {
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: 'white',
-    height: 56,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  signInBtnText: {
-    color: 'white',
-    fontWeight: '700',
-    fontSize: 16,
+    paddingBottom: 24,
+    paddingHorizontal: 20,
   },
   dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    marginVertical: 20,
   },
   dividerLine: {
     flex: 1,
-    height: 1,
-    backgroundColor: '#2A2A2A',
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: COLORS.border,
   },
   dividerText: {
-    color: '#555555',
+    ...TYPE.footnote,
+    color: COLORS.textMuted,
     marginHorizontal: 12,
-    fontSize: 13,
   },
   socialBtn: {
-    backgroundColor: '#1A1A1A',
-    height: 52,
-    borderRadius: 12,
+    height: 48,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  socialInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    width: 200,
-  },
-  socialIconWrap: {
-    width: 32,
-    alignItems: 'center',
-    marginRight: 8,
-  },
-  appleIcon: {
-    color: 'white',
-    fontSize: 18,
+    gap: 10,
   },
   socialBtnText: {
-    color: 'white',
+    ...TYPE.headline,
     fontSize: 15,
-    fontWeight: '600',
+    color: COLORS.text,
   },
 })

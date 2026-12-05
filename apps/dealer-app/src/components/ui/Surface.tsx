@@ -45,7 +45,7 @@ const styles = StyleSheet.create({
     ...SHADOWS.md,
   },
   glass: {
-    backgroundColor: 'rgba(24, 24, 27, 0.7)', // zinc-900 with opacity
+    backgroundColor: 'rgba(30, 36, 48, 0.85)', // COLORS.surface, slightly see-through
   },
   withBorder: {
     borderWidth: 1,

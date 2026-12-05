@@ -9,6 +9,7 @@ LogBox.ignoreLogs([
 
 import Constants from "expo-constants";
 
+import { COLORS } from "../constants/theme";
 let Notifications: any = null;
 if (Constants.appOwnership !== 'expo') {
   try {
@@ -98,7 +99,7 @@ export const notificationService = {
           name: "RSL Card Notifications",
           importance: Notifications.AndroidImportance.MAX,
           vibrationPattern: [0, 250, 250, 250],
-          lightColor: "#0057FF",
+          lightColor: COLORS.primaryText,
         });
       }
 

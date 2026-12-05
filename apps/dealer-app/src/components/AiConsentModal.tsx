@@ -3,7 +3,6 @@ import {
   Modal,
   View,
   Text,
-  TouchableOpacity,
   StyleSheet,
   ScrollView,
   Linking,
@@ -11,6 +10,9 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { acceptAiConsent } from "../lib/aiConsent";
 
+import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../constants/theme";
+import { Button } from "./ui/Button";
+import { Tappable } from "./ui/Tappable";
 type Props = {
   visible: boolean;
   onAccepted: () => void;
@@ -38,9 +40,9 @@ export function AiConsentModal({
         <View style={styles.card}>
           <View style={styles.header}>
             <View style={styles.iconBadge}>
-              <Ionicons name="sparkles" size={22} color="#34d399" />
+              <Ionicons name="sparkles" size={ICON_SIZE.lg} color={COLORS.primaryText} />
             </View>
-            <Text style={styles.title}>{title}</Text>
+            <Text style={styles.title} accessibilityRole="header">{title}</Text>
             <Text style={styles.subtitle}>Third-party AI notice</Text>
           </View>
 
@@ -54,21 +56,19 @@ export function AiConsentModal({
               dealer queries are not used to train public models. You can avoid AI features by
               declining and using manual search instead.
             </Text>
-            <Text
-              style={styles.link}
+            <Tappable
+              style={styles.linkRow}
               onPress={() => Linking.openURL("https://rslcards.com/privacy-policy")}
+              accessibilityRole="link"
             >
-              Read our Privacy Policy
-            </Text>
+              <Text style={styles.link}>Read our Privacy Policy</Text>
+              <Ionicons name="open-outline" size={ICON_SIZE.sm} color={COLORS.primaryText} />
+            </Tappable>
           </ScrollView>
 
           <View style={styles.actions}>
-            <TouchableOpacity style={styles.declineBtn} onPress={onDeclined} activeOpacity={0.85}>
-              <Text style={styles.declineText}>Not now</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.acceptBtn} onPress={handleAccept} activeOpacity={0.85}>
-              <Text style={styles.acceptText}>I Understand & Continue</Text>
-            </TouchableOpacity>
+            <Button label="Not now" variant="secondary" onPress={onDeclined} style={{ flex: 1 }} />
+            <Button label="Agree & Continue" variant="primary" onPress={handleAccept} style={{ flex: 1.4 }} />
           </View>
         </View>
       </View>
@@ -79,52 +79,36 @@ export function AiConsentModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.72)",
+    backgroundColor: "rgba(0,0,0,0.6)",
     justifyContent: "center",
     padding: 20,
   },
   card: {
-    backgroundColor: "#111111",
-    borderRadius: 18,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.xl,
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderColor: COLORS.border,
     maxHeight: "80%",
     overflow: "hidden",
   },
-  header: { alignItems: "center", paddingTop: 22, paddingHorizontal: 20 },
+  header: { alignItems: "center", paddingTop: 24, paddingHorizontal: 20 },
   iconBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "#052e1c",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 10,
-  },
-  title: { color: "#fff", fontSize: 18, fontWeight: "800" },
-  subtitle: { color: "#888", fontSize: 13, marginTop: 4, marginBottom: 8 },
-  body: { paddingHorizontal: 20, marginTop: 8, maxHeight: 260 },
-  paragraph: { color: "#cfcfcf", fontSize: 14, lineHeight: 21, marginBottom: 12 },
-  bold: { color: "#fff", fontWeight: "700" },
-  link: { color: "#0057FF", fontSize: 14, fontWeight: "600", marginBottom: 8 },
-  actions: { flexDirection: "row", gap: 10, padding: 16 },
-  declineBtn: {
-    flex: 1,
-    height: 48,
-    borderRadius: 12,
+    width: 52,
+    height: 52,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.surfaceRaised,
     borderWidth: 1,
-    borderColor: "#333",
+    borderColor: COLORS.border,
     alignItems: "center",
     justifyContent: "center",
+    marginBottom: 12,
   },
-  declineText: { color: "#aaa", fontWeight: "700" },
-  acceptBtn: {
-    flex: 1.4,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: "#0057FF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  acceptText: { color: "#fff", fontWeight: "800", fontSize: 13 },
+  title: { ...TYPE.title3, color: COLORS.text, textAlign: "center" },
+  subtitle: { ...TYPE.footnote, color: COLORS.textSecondary, marginTop: 4, marginBottom: 8 },
+  body: { paddingHorizontal: 20, marginTop: 8, maxHeight: 260 },
+  paragraph: { ...TYPE.subhead, lineHeight: 21, color: COLORS.textSecondary, marginBottom: 12 },
+  bold: { color: COLORS.text, fontWeight: "600" },
+  linkRow: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, alignSelf: "flex-start" },
+  link: { ...TYPE.subhead, color: COLORS.primaryText, fontWeight: "600" },
+  actions: { flexDirection: "row", gap: 12, padding: 16, paddingTop: 12 },
 });

@@ -1,18 +1,27 @@
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  Animated,
+  Easing,
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   StyleSheet,
   ScrollView,
-  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { useOnboardingStore } from "../../../src/stores/onboardingStore";
 import { useCompleteOnboarding } from "../../../src/hooks/useAuth";
 
+import { COLORS, ICON_SIZE, MOTION, RADIUS, TYPE } from "../../../src/constants/theme";
+import { Button } from "../../../src/components/ui/Button";
+import { Tappable } from "../../../src/components/ui/Tappable";
+import { FadeInView } from "../../../src/components/ui/FadeInView";
+import { useReducedMotion } from "../../../src/lib/useReducedMotion";
+
+// Letter badges keep each payment app's own brand color.
 const PAYMENT_PLATFORMS = [
   {
     key: "venmo",
@@ -23,9 +32,9 @@ const PAYMENT_PLATFORMS = [
   },
   {
     key: "cashapp",
-    label: "CashApp",
+    label: "Cash App",
     icon: "$",
-    iconBg: "#00C853",
+    iconBg: COLORS.success,
     placeholder: "$cashtag",
   },
   {
@@ -44,8 +53,92 @@ const PAYMENT_PLATFORMS = [
   },
 ];
 
+const TOTAL_STEPS = 4;
+
+/** Thin brand-red progress bar that grows from the previous step to this one. */
+function StepProgress({ step }: { step: number }) {
+  const reduced = useReducedMotion();
+  const from = (step - 1) / TOTAL_STEPS;
+  const to = step / TOTAL_STEPS;
+  const progress = useRef(new Animated.Value(from)).current;
+
+  useEffect(() => {
+    if (reduced) {
+      progress.setValue(to);
+      return;
+    }
+    Animated.timing(progress, {
+      toValue: to,
+      duration: MOTION.slow,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [reduced]);
+
+  return (
+    <View style={progressStyles.wrap}>
+      <View
+        style={progressStyles.track}
+        accessibilityRole="progressbar"
+        accessibilityLabel={`Step ${step} of ${TOTAL_STEPS}`}
+        accessibilityValue={{ min: 0, max: TOTAL_STEPS, now: step }}
+      >
+        <Animated.View
+          style={[
+            progressStyles.fill,
+            { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) },
+          ]}
+        />
+      </View>
+      <Text style={progressStyles.stepText}>
+        Step {step} of {TOTAL_STEPS}
+      </Text>
+    </View>
+  );
+}
+
+const progressStyles = StyleSheet.create({
+  wrap: { paddingHorizontal: 20, paddingTop: 12 },
+  track: { height: 4, borderRadius: RADIUS.full, backgroundColor: COLORS.surfaceRaised, overflow: "hidden" },
+  fill: { height: 4, borderRadius: RADIUS.full, backgroundColor: COLORS.brand },
+  stepText: { ...TYPE.caption, color: COLORS.textMuted, marginTop: 12 },
+});
+
+function PaymentRow({
+  platform,
+  value,
+  onChangeText,
+}: {
+  platform: (typeof PAYMENT_PLATFORMS)[number];
+  value: string;
+  onChangeText: (v: string) => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={styles.paymentCard}>
+      <View style={[styles.iconCircle, { backgroundColor: platform.iconBg }]}>
+        <Text style={styles.iconText}>{platform.icon}</Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.platformLabel}>{platform.label}</Text>
+        <TextInput
+          style={[styles.platformInput, focused && styles.platformInputFocused]}
+          placeholder={platform.placeholder}
+          placeholderTextColor={COLORS.textMuted}
+          selectionColor={COLORS.primaryText}
+          accessibilityLabel={`${platform.label} handle`}
+          value={value}
+          onChangeText={onChangeText}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          autoCapitalize="none"
+        />
+      </View>
+    </View>
+  );
+}
+
 export default function PaymentSetupScreen() {
-  const router = useRouter();
   const sports = useOnboardingStore((s) => s.sports);
   const sellChannels = useOnboardingStore((s) => s.sellChannels);
   const [handles, setHandles] = useState<Record<string, string>>({});
@@ -61,131 +154,118 @@ export default function PaymentSetupScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.progressBar}>
-        <View style={styles.progressFill} />
-      </View>
-
-      <ScrollView
-        contentContainerStyle={{ flexGrow: 1 }}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <View style={styles.content}>
-          <Text style={styles.title}>Set up payments</Text>
+        <StepProgress step={3} />
+
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.title} accessibilityRole="header">Set up payments</Text>
           <Text style={styles.subtitle}>
-            Generate QR codes instantly during sales
+            Add your handles to show a payment QR code during sales. All optional.
           </Text>
 
           <View style={styles.cardsContainer}>
-            {PAYMENT_PLATFORMS.map((p) => (
-              <View key={p.key} style={styles.paymentCard}>
-                <View
-                  style={[styles.iconCircle, { backgroundColor: p.iconBg }]}
-                >
-                  <Text style={styles.iconText}>{p.icon}</Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.platformLabel}>{p.label}</Text>
-                  <TextInput
-                    style={styles.platformInput}
-                    placeholder={p.placeholder}
-                    placeholderTextColor="#555555"
-                    value={handles[p.key] || ""}
-                    onChangeText={(v) =>
-                      setHandles((prev) => ({ ...prev, [p.key]: v }))
-                    }
-                    autoCapitalize="none"
-                  />
-                </View>
-              </View>
+            {PAYMENT_PLATFORMS.map((p, i) => (
+              <FadeInView key={p.key} index={i}>
+                <PaymentRow
+                  platform={p}
+                  value={handles[p.key] || ""}
+                  onChangeText={(v) =>
+                    setHandles((prev) => ({ ...prev, [p.key]: v }))
+                  }
+                />
+              </FadeInView>
             ))}
           </View>
-        </View>
-      </ScrollView>
+        </ScrollView>
 
-      <View style={styles.bottomSection}>
-        {error ? (
-          <Text style={styles.errorText}>
-            {(error as any)?.response?.data?.message ||
-              "Failed to save. Try again."}
-          </Text>
-        ) : null}
-        <TouchableOpacity
-          onPress={handleContinue}
-          style={{ alignItems: "center", marginBottom: 12 }}
-        >
-          <Text style={styles.skipText}>Skip for now</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.continueBtn}
-          onPress={handleContinue}
-          disabled={isPending}
-          activeOpacity={0.85}
-        >
-          {isPending ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text style={styles.continueBtnText}>Continue →</Text>
-          )}
-        </TouchableOpacity>
-      </View>
+        <View style={styles.bottomSection}>
+          {error ? (
+            <View style={styles.errorRow} accessibilityLiveRegion="polite">
+              <Ionicons name="alert-circle" size={ICON_SIZE.sm} color={COLORS.dangerText} />
+              <Text style={styles.errorText}>
+                {(error as any)?.response?.data?.message ||
+                  "Couldn't save your setup. Check your connection and try again."}
+              </Text>
+            </View>
+          ) : null}
+          <Button
+            label="Continue"
+            icon="arrow-forward"
+            iconPosition="right"
+            variant="primary"
+            onPress={handleContinue}
+            loading={isPending}
+          />
+          <Tappable onPress={handleContinue} style={styles.skipBtn}>
+            <Text style={styles.skipText}>Skip for now</Text>
+          </Tappable>
+        </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#000000" },
-  progressBar: { height: 3, backgroundColor: "#1A1A1A", marginTop: 8 },
-  progressFill: { width: "75%", height: 3, backgroundColor: "#E8001C" },
-  content: { paddingHorizontal: 24, paddingTop: 40, flex: 1 },
-  title: { fontSize: 24, fontWeight: "700", color: "white" },
-  subtitle: { color: "#888888", fontSize: 14, marginTop: 8 },
-  cardsContainer: { marginTop: 32, gap: 12 },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  content: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 24 },
+  title: { ...TYPE.title2, color: COLORS.text },
+  subtitle: { ...TYPE.subhead, color: COLORS.textSecondary, marginTop: 6 },
+  cardsContainer: { marginTop: 28, gap: 12 },
   paymentCard: {
-    backgroundColor: "#111111",
-    borderRadius: 14,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 16,
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
   },
   iconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
   },
-  iconText: { color: "white", fontWeight: "700", fontSize: 18 },
+  iconText: { color: COLORS.white, fontWeight: "700", fontSize: 17 },
   platformLabel: {
-    color: "white",
-    fontWeight: "600",
-    fontSize: 14,
-    marginBottom: 6,
-  },
-  platformInput: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 8,
-    height: 38,
-    paddingHorizontal: 12,
-    color: "white",
-    fontSize: 14,
-    borderWidth: 1,
-    borderColor: "#2A2A2A",
-  },
-  bottomSection: { paddingHorizontal: 24, paddingBottom: 32 },
-  skipText: { color: "#555555", fontSize: 14 },
-  errorText: {
-    color: "#E8001C",
-    fontSize: 13,
-    textAlign: "center",
+    ...TYPE.headline,
+    fontSize: 15,
+    color: COLORS.text,
     marginBottom: 8,
   },
-  continueBtn: {
-    backgroundColor: "#E8001C",
-    height: 56,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
+  platformInput: {
+    backgroundColor: COLORS.surfaceRaised,
+    borderRadius: RADIUS.md,
+    height: 48,
+    paddingHorizontal: 12,
+    paddingVertical: 0,
+    color: COLORS.text,
+    fontSize: 15,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
-  continueBtnText: { color: "white", fontWeight: "700", fontSize: 16 },
+  platformInputFocused: { borderColor: COLORS.textSecondary },
+  bottomSection: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 },
+  skipBtn: { alignSelf: "center", minHeight: 44, justifyContent: "center", paddingHorizontal: 16, marginTop: 4 },
+  skipText: { ...TYPE.subhead, fontWeight: "600", color: COLORS.textSecondary },
+  errorRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginBottom: 12,
+  },
+  errorText: {
+    ...TYPE.footnote,
+    color: COLORS.dangerText,
+    flex: 1,
+  },
 });

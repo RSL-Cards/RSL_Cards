@@ -1,16 +1,9 @@
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "../../src/stores/authStore";
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  Animated,
-  Image,
-  Alert,
-} from "react-native";
+import { View, Text, StyleSheet, Animated, ScrollView } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useDealTabStore } from "../../src/stores/dealTabStore";
 import { useAddToInventory } from "../../src/hooks/useCardScan";
@@ -22,17 +15,35 @@ import NetInfo from "@react-native-community/netinfo";
 import { useSyncStore } from "../../src/stores/syncStore";
 import Toast from "react-native-toast-message";
 import { CustomAlertModal } from "../../src/components/ui/CustomAlertModal";
+import { recordCompletedDealAndMaybeAskForReview } from "../../src/lib/reviewPrompt";
 
-const PAYMENT_ICONS: Record<string, string> = {
-  cash: "💵",
-  venmo: "💜",
-  zelle: "💙",
-  paypal: "🅿️",
-  cashapp: "💚",
-  other: "💳",
-};
+import { Button } from "../../src/components/ui/Button";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { CardThumb } from "../../src/components/ui/CardThumb";
+import { GradeBadge } from "../../src/components/ui/GradeBadge";
+import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
+import { COLORS, ICON_SIZE, MOTION, RADIUS, TYPE } from "../../src/constants/theme";
+import { formatMoney } from "../../src/utils/format";
+import { haptics } from "../../src/lib/haptics";
+import { useReducedMotion } from "../../src/lib/useReducedMotion";
+import { getChannelInfo, getPaymentMethodInfo } from "../../src/constants/transactionOptions";
+import { BuyFooter, BuyStepHeader } from "./_layout";
 
-const STEP_PCT = "100%";
+/** Deal tiers used for the saved dealRating; shown as a tinted pill. */
+function dealDisplay(pct: number): { label: string; icon: keyof typeof Ionicons.glyphMap; color: string } {
+  if (pct <= 75) return { label: "Good deal", icon: "checkmark-circle-outline", color: COLORS.success };
+  if (pct <= 90) return { label: "Fair price", icon: "swap-horizontal-outline", color: COLORS.textSecondary };
+  return { label: "Overpaying", icon: "alert-circle-outline", color: COLORS.warning };
+}
+
+/** Small round badge with the payment method's or channel's icon in its own color. */
+function OptionBadge({ icon, color }: { icon: string; color: string }) {
+  return (
+    <View style={[styles.optionBadge, { backgroundColor: `${color}1F` }]}>
+      <Ionicons name={icon as any} size={ICON_SIZE.sm} color={color} />
+    </View>
+  );
+}
 
 async function uploadCardPhoto(inventoryId: string, base64Data: string) {
   try {
@@ -76,16 +87,33 @@ export default function BuyConfirmScreen() {
   const [isSaving, setIsSaving] = useState(false);
   const [showLogAlert, setShowLogAlert] = useState(false);
   const fadeAnim = useState(() => new Animated.Value(0))[0];
+  const checkScale = useRef(new Animated.Value(0.4)).current;
+  const reducedMotion = useReducedMotion();
 
   const { mutate: addToInventory, isPending } = useAddToInventory();
 
   useEffect(() => {
     if (confirmed) {
+      haptics.success();
+      if (reducedMotion) {
+        checkScale.setValue(1);
+      } else {
+        Animated.spring(checkScale, {
+          toValue: 1,
+          ...MOTION.spring,
+          useNativeDriver: true,
+        }).start();
+      }
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 400,
+        duration: reducedMotion ? 0 : MOTION.slow,
         useNativeDriver: true,
       }).start();
+      // Once the receipt has faded in, the purchase is done: a good moment to ask for a rating.
+      const timer = setTimeout(() => {
+        void recordCompletedDealAndMaybeAskForReview();
+      }, 1500);
+      return () => clearTimeout(timer);
     }
   }, [confirmed]);
 
@@ -97,12 +125,18 @@ export default function BuyConfirmScreen() {
     pctOfComp = Math.round((Number(price) / avgComp) * 100);
   }
 
-  const initials = (card?.player_name ?? "U")
-    .split(" ")
-    .map((w: string) => w[0])
-    .join("")
-    .toUpperCase()
-    .slice(0, 2);
+  const photoUri: string | undefined =
+    activeTab?.isExisting && activeTab?.cardData?.photos?.[0]
+      ? activeTab.cardData.photos[0]
+      : capturedPhoto
+        ? `data:image/jpeg;base64,${capturedPhoto}`
+        : activeTab?.bestMatchImageUrl || undefined;
+  const cardMeta = [card?.year, card?.set_name, card?.variation].filter(Boolean).join(" · ");
+  const gradeText = card?.grading
+    ? `${card.grading.company ?? ""} ${card.grading.grade ?? ""}`.trim() || "Raw"
+    : "Raw";
+  const paymentInfo = paymentMethod ? getPaymentMethodInfo(paymentMethod) : null;
+  const channelInfo = getChannelInfo(channel);
 
   const cardId = activeTab?.cardId;
   const variantId = activeTab?.variantId;
@@ -170,8 +204,8 @@ export default function BuyConfirmScreen() {
         useSyncStore.getState().addPendingTransaction("buy", payload);
         Toast.show({
           type: "info",
-          text1: "Saved Offline",
-          text2: "Pending Sync — transaction will sync when online.",
+          text1: "Saved offline",
+          text2: "This purchase will sync when you're back online.",
         });
         setIsSaving(false);
         setConfirmed(true);
@@ -248,8 +282,8 @@ export default function BuyConfirmScreen() {
             useSyncStore.getState().addPendingTransaction("buy", payload);
             Toast.show({
               type: "info",
-              text1: "Saved Offline",
-              text2: "Network drop detected — will sync automatically when connection returns.",
+              text1: "Saved offline",
+              text2: "The connection dropped. This purchase will sync automatically when you're back online.",
             });
             setIsSaving(false);
             setConfirmed(true);
@@ -262,286 +296,178 @@ export default function BuyConfirmScreen() {
   if (confirmed) {
     return (
       <SafeAreaView style={styles.container}>
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={{ width: 40 }} />
-          <Text style={styles.headerTitle}>Transaction Receipt</Text>
-          <View style={{ width: 40 }} />
-        </View>
-        
-        <View style={{ flex: 1, paddingHorizontal: 20, justifyContent: "center", alignItems: "center" }}>
-          {/* Receipt Card */}
-          <View style={[styles.summaryCard, { width: "100%", paddingVertical: 32 }]}>
-            <View style={styles.successCircle}>
-              <Text style={{ fontSize: 48, color: "white" }}>✓</Text>
-            </View>
-            <Text style={styles.successTitle}>Purchase Complete</Text>
+        <ScreenHeader title="Receipt" leading="none" />
+
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.receiptScroll}
+          showsVerticalScrollIndicator={false}
+        >
+          <Animated.View style={[styles.summaryCard, { opacity: fadeAnim }]}>
+            <Animated.View
+              style={[styles.successCircle, { transform: [{ scale: checkScale }] }]}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Ionicons name="checkmark" size={44} color={COLORS.success} />
+            </Animated.View>
+            <Text style={styles.successTitle} accessibilityRole="header" accessibilityLiveRegion="polite">
+              Purchase complete
+            </Text>
             <Text style={styles.successSub}>Recorded successfully</Text>
-            
-            <View style={[styles.divider, { marginVertical: 24, width: "100%" }]} />
-            
-            <View style={{ flexDirection: "row", gap: 12, alignItems: "center", width: "100%", paddingHorizontal: 4 }}>
-              <View style={[styles.cardThumb, { width: 50, height: 68, marginBottom: 0 }]}>
-                {(activeTab?.isExisting && activeTab?.cardData?.photos?.[0]) ? (
-                  <Image
-                    source={{ uri: activeTab.cardData.photos[0] }}
-                    style={[StyleSheet.absoluteFill, { borderRadius: 6 }]}
-                    resizeMode="cover"
-                  />
-                ) : capturedPhoto ? (
-                  <Image
-                    source={{ uri: `data:image/jpeg;base64,${capturedPhoto}` }}
-                    style={[StyleSheet.absoluteFill, { borderRadius: 6 }]}
-                    resizeMode="cover"
-                  />
-                ) : activeTab?.bestMatchImageUrl ? (
-                  <Image
-                    source={{ uri: activeTab.bestMatchImageUrl }}
-                    style={[StyleSheet.absoluteFill, { borderRadius: 6 }]}
-                    resizeMode="cover"
-                  />
-                ) : (
-                  <Text style={{ color: "#555555", fontSize: 20, fontWeight: "900" }}>{initials}</Text>
-                )}
-              </View>
+
+            <View style={[styles.divider, { marginVertical: 20 }]} />
+
+            <View style={styles.receiptCardRow}>
+              <CardThumb uri={photoUri} width={44} />
               <View style={{ flex: 1 }}>
-                <Text style={[styles.cardName, { fontSize: 16, textAlign: "left", marginBottom: 0 }]} numberOfLines={1}>
-                  {card?.player_name ?? "Unknown Card"}
+                <Text style={styles.receiptCardName} numberOfLines={1}>
+                  {card?.player_name ?? "Unknown card"}
                 </Text>
-                <Text style={{ color: "#888888", fontSize: 12, marginTop: 2 }}>
-                  {card?.year} · {card?.set_name}
-                  {card?.variation ? ` · ${card.variation}` : ""}
-                </Text>
-                {card?.grading && (
-                  <View style={[styles.gradePill, { marginTop: 4, alignSelf: "flex-start" }]}>
-                    <Text style={styles.gradePillText}>
-                      {card.grading.company} {card.grading.grade}
-                    </Text>
-                  </View>
+                {!!cardMeta && (
+                  <Text style={styles.receiptCardMeta} numberOfLines={1}>
+                    {cardMeta}
+                  </Text>
                 )}
+                <View style={{ marginTop: 6 }}>
+                  <GradeBadge grade={gradeText} />
+                </View>
               </View>
             </View>
-            
-            <View style={[styles.divider, { marginVertical: 12, width: "100%" }]} />
-            
-            {/* Receipt Details rows */}
-            <View style={{ gap: 10, width: "100%", paddingHorizontal: 4 }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                <Text style={{ color: "#888888", fontSize: 13 }}>Purchase Price</Text>
-                <Text style={{ color: "white", fontSize: 14, fontWeight: "700" }}>${price}</Text>
+
+            <View style={[styles.divider, { marginVertical: 16 }]} />
+
+            <View style={styles.detailList}>
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>Purchase price</Text>
+                <Text style={[styles.detailValue, TYPE.tabular]}>{formatMoney(price)}</Text>
               </View>
-              
-              <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                <Text style={{ color: "#888888", fontSize: 13 }}>Payment Method</Text>
-                <Text style={{ color: "white", fontSize: 14, fontWeight: "600", textTransform: "capitalize" }}>
-                  {paymentMethod || "—"}
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>Paid with</Text>
+                <Text style={styles.detailValue} numberOfLines={1}>
+                  {paymentInfo?.label || "—"}
                 </Text>
               </View>
-              
-              <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                <Text style={{ color: "#888888", fontSize: 13 }}>Assigned Log</Text>
-                <Text style={{ color: "#FFD700", fontSize: 13, fontWeight: "600" }} numberOfLines={1}>
-                  {activeLog?.name || "Active Daily Log"}
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>Daily log</Text>
+                <Text style={styles.detailValue} numberOfLines={1}>
+                  {activeLog?.name || "Active daily log"}
                 </Text>
               </View>
             </View>
-          </View>
-          
-          {/* Actions CTA buttons */}
-          <View style={{ width: "100%", gap: 12, marginTop: 24 }}>
-            <TouchableOpacity
-              style={{ backgroundColor: "#E8001C", height: 52, borderRadius: 14, justifyContent: "center", alignItems: "center" }}
-              onPress={() => {
-                if (activeTab?.id) removeTab(activeTab.id);
-                router.replace("/buy/scan");
-              }}
-            >
-              <Text style={{ color: "white", fontSize: 16, fontWeight: "700" }}>Scan Another Card</Text>
-            </TouchableOpacity>
-            
-            <TouchableOpacity
-              style={{ borderWidth: 1.5, borderColor: "#2A2A2A", height: 52, borderRadius: 14, justifyContent: "center", alignItems: "center" }}
-              onPress={() => {
-                if (activeTab?.id) removeTab(activeTab.id);
-                router.replace("/(tabs)/inventory");
-              }}
-            >
-              <Text style={{ color: "white", fontSize: 16, fontWeight: "700" }}>View Inventory</Text>
-            </TouchableOpacity>
-            
-            <TouchableOpacity
-              style={{ height: 44, justifyContent: "center", alignItems: "center" }}
-              onPress={() => {
-                if (activeTab?.id) removeTab(activeTab.id);
-                router.replace("/(tabs)/");
-              }}
-            >
-              <Text style={{ color: "#888888", fontSize: 14, fontWeight: "600" }}>Return to Log</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+          </Animated.View>
+        </ScrollView>
+
+        <BuyFooter style={{ gap: 8 }}>
+          <Button
+            label="Scan another card"
+            variant="buy"
+            icon="scan-outline"
+            onPress={() => {
+              if (activeTab?.id) removeTab(activeTab.id);
+              router.replace("/buy/scan");
+            }}
+          />
+          <Button
+            label="View inventory"
+            variant="secondary"
+            onPress={() => {
+              if (activeTab?.id) removeTab(activeTab.id);
+              router.replace("/(tabs)/inventory");
+            }}
+          />
+          <Tappable
+            style={styles.textBtn}
+            onPress={() => {
+              if (activeTab?.id) removeTab(activeTab.id);
+              router.replace("/(tabs)/");
+            }}
+            accessibilityLabel="Back to daily log"
+          >
+            <Text style={styles.textBtnText}>Back to daily log</Text>
+          </Tappable>
+        </BuyFooter>
       </SafeAreaView>
     );
   }
 
+  const deal = pctOfComp != null ? dealDisplay(pctOfComp) : null;
+
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Text style={styles.backText}>‹</Text>
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>BUY — Step 5 of 5</Text>
-        <View style={{ width: 40 }} />
-      </View>
-      <View style={styles.progressBar}>
-        <View style={[styles.progressFill, { width: STEP_PCT }]} />
-      </View>
+      <BuyStepHeader title="Review" step={5} />
 
-      <View style={{ flex: 1, paddingHorizontal: 20, paddingTop: 24 }}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 24 }}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Summary card */}
         <View style={styles.summaryCard}>
-          <View style={styles.cardThumb}>
-            {(activeTab?.isExisting && activeTab?.cardData?.photos?.[0]) ? (
-              <Image
-                source={{ uri: activeTab.cardData.photos[0] }}
-                style={[StyleSheet.absoluteFill, { borderRadius: 10 }]}
-                resizeMode="cover"
-              />
-            ) : capturedPhoto ? (
-              <Image
-                source={{ uri: `data:image/jpeg;base64,${capturedPhoto}` }}
-                style={[StyleSheet.absoluteFill, { borderRadius: 10 }]}
-                resizeMode="cover"
-              />
-            ) : activeTab?.bestMatchImageUrl ? (
-              <Image
-                source={{ uri: activeTab.bestMatchImageUrl }}
-                style={[StyleSheet.absoluteFill, { borderRadius: 10 }]}
-                resizeMode="cover"
-              />
-            ) : (
-              <Text
-                style={{ color: "#555555", fontSize: 24, fontWeight: "900" }}
-              >
-                {initials}
-              </Text>
-            )}
-          </View>
-          <Text style={styles.cardName}>
-            {card?.player_name ?? "Unknown Card"}
-          </Text>
-          <Text style={{ color: "#888888", fontSize: 12, marginBottom: 8 }}>
-            {card?.year}
-            {card?.set_name ? ` · ${card.set_name}` : ""}
-            {card?.variation ? ` · ${card.variation}` : ""}
-          </Text>
-          {card?.grading && (
-            <View style={styles.gradePill}>
-              <Text style={styles.gradePillText}>
-                {card.grading.company} {card.grading.grade}
-              </Text>
-            </View>
-          )}
+          <CardThumb uri={photoUri} width={88} style={{ marginBottom: 16 }} />
+          <Text style={styles.cardName}>{card?.player_name ?? "Unknown card"}</Text>
+          {!!cardMeta && <Text style={styles.cardMeta}>{cardMeta}</Text>}
+          <GradeBadge grade={gradeText} size="md" />
 
           <View style={styles.divider} />
 
-          <Text style={styles.priceLabel}>PURCHASE PRICE</Text>
-          <Text style={styles.priceValue}>{price ? `$${price}` : "—"}</Text>
+          <Text style={styles.priceLabel}>Purchase price</Text>
+          <Text style={styles.priceValue} accessibilityLabel={`Purchase price ${price ? formatMoney(price) : "not set"}`}>
+            {price ? formatMoney(price) : "—"}
+          </Text>
 
-          {(paymentMethod || channel) && (
-            <View style={styles.methodRow}>
-              {paymentMethod && (
-                <>
-                  <Text style={{ fontSize: 20 }}>
-                    {PAYMENT_ICONS[paymentMethod] ?? "💳"}
-                  </Text>
-                  <Text style={styles.methodText}>
-                    {paymentMethod.charAt(0).toUpperCase() +
-                      paymentMethod.slice(1)}
-                  </Text>
-                </>
-              )}
-              {channel && channel !== "card_show" && (
-                <Text
-                  style={[
-                    styles.methodText,
-                    { color: "#555555", marginLeft: 8 },
-                  ]}
-                >
-                  ·{" "}
-                  {channel
-                    .replace(/_/g, " ")
-                    .replace(/\b\w/g, (c: string) => c.toUpperCase())}
-                </Text>
-              )}
-              {channel === "card_show" && (
-                <Text
-                  style={[
-                    styles.methodText,
-                    { color: "#555555", marginLeft: 8 },
-                  ]}
-                >
-                  · Card Show
-                </Text>
-              )}
-            </View>
-          )}
-
-          {pctOfComp != null && (
+          {deal && (
             <View
-              style={[
-                styles.dealBadge,
-                {
-                  backgroundColor:
-                    pctOfComp <= 75
-                      ? "rgba(0,200,83,0.15)"
-                      : pctOfComp <= 90
-                        ? "rgba(255,179,0,0.15)"
-                        : "rgba(232,0,28,0.15)",
-                  borderColor:
-                    pctOfComp <= 75
-                      ? "rgba(0,200,83,0.3)"
-                      : pctOfComp <= 90
-                        ? "rgba(255,179,0,0.3)"
-                        : "rgba(232,0,28,0.3)",
-                },
-              ]}
+              style={[styles.dealBadge, { backgroundColor: `${deal.color}1F`, borderColor: `${deal.color}59` }]}
+              accessibilityLabel={`${deal.label}, ${pctOfComp}% of comp`}
             >
-              <Text
-                style={[
-                  styles.dealBadgeText,
-                  {
-                    color:
-                      pctOfComp <= 75
-                        ? "#00C853"
-                        : pctOfComp <= 90
-                          ? "#FFB300"
-                          : "#E8001C",
-                  },
-                ]}
-              >
-                {pctOfComp <= 75
-                  ? "✓ GOOD DEAL"
-                  : pctOfComp <= 90
-                    ? "↔ FAIR PRICE"
-                    : "⚠ OVERPAYING"}{" "}
-                — {pctOfComp}% of comp
+              <Ionicons name={deal.icon} size={ICON_SIZE.sm} color={deal.color} />
+              <Text style={[styles.dealBadgeText, { color: deal.color }]}>
+                {deal.label} · {pctOfComp}% of comp
               </Text>
             </View>
           )}
+
+          {(paymentMethod || channel) && (
+            <View style={styles.detailList}>
+              {paymentInfo && (
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Paid with</Text>
+                  <View style={styles.detailValueRow}>
+                    <OptionBadge icon={paymentInfo.icon} color={paymentInfo.color} />
+                    <Text style={styles.detailValue} numberOfLines={1}>
+                      {paymentInfo.label}
+                    </Text>
+                  </View>
+                </View>
+              )}
+              {!!channel && (
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Bought at</Text>
+                  <View style={styles.detailValueRow}>
+                    <OptionBadge icon={channelInfo.icon} color={channelInfo.color} />
+                    <Text style={styles.detailValue} numberOfLines={1}>
+                      {channelInfo.label}
+                    </Text>
+                  </View>
+                </View>
+              )}
+            </View>
+          )}
         </View>
+      </ScrollView>
 
-        <View style={{ flex: 1 }} />
-
-        {/* Confirm */}
-        <TouchableOpacity
-          style={[styles.confirmBtn, (isSaving || isPending || confirmed) && { opacity: 0.5 }]}
-          disabled={isSaving || isPending || confirmed}
+      <BuyFooter>
+        <Button
+          label="Confirm purchase"
+          variant="buy"
+          loading={isSaving || isPending}
+          disabled={confirmed}
           onPress={() => {
             if (isSaving || isPending || confirmed) return;
             if (!card?.player_name || !price) {
               console.log("[CONFIRM] BLOCKED — missing card or price");
+              haptics.error();
               return;
             }
 
@@ -551,151 +477,120 @@ export default function BuyConfirmScreen() {
               proceedToSave();
             }
           }}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.confirmBtnText}>
-            {isSaving || isPending ? "SAVING..." : "CONFIRM PURCHASE"}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={{ alignItems: "center", marginTop: 16 }}
-          onPress={() => router.back()}
-        >
-          <Text style={{ color: "#555555", fontSize: 14 }}>Cancel</Text>
-        </TouchableOpacity>
-
-        <CustomAlertModal
-          visible={showLogAlert}
-          title="No Active Daily Log"
-          message="You are about to record this purchase outside of an active daily log. Would you like to proceed or open a daily log first?"
-          confirmText="Proceed Anyway"
-          cancelText="Open Daily Log"
-          iconName="alert-circle-outline"
-          variant="warning"
-          onConfirm={() => {
-            setShowLogAlert(false);
-            proceedToSave();
-          }}
-          onCancel={() => {
-            setShowLogAlert(false);
-            router.push("/(tabs)/");
-          }}
         />
-      </View>
+
+        <Tappable
+          style={styles.textBtn}
+          onPress={() => router.back()}
+          accessibilityLabel="Cancel"
+        >
+          <Text style={styles.textBtnText}>Cancel</Text>
+        </Tappable>
+      </BuyFooter>
+
+      <CustomAlertModal
+        visible={showLogAlert}
+        title="No Active Daily Log"
+        message="You are about to record this purchase outside of an active daily log. Would you like to proceed or open a daily log first?"
+        confirmText="Proceed Anyway"
+        cancelText="Open Daily Log"
+        iconName="alert-circle-outline"
+        variant="warning"
+        onConfirm={() => {
+          setShowLogAlert(false);
+          proceedToSave();
+        }}
+        onCancel={() => {
+          setShowLogAlert(false);
+          router.push("/(tabs)/");
+        }}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#000000" },
-  header: {
+  container: { flex: 1, backgroundColor: COLORS.background },
+  receiptScroll: { flexGrow: 1, justifyContent: "center", paddingHorizontal: 20, paddingVertical: 16 },
+  summaryCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: "center",
+  },
+  cardName: {
+    ...TYPE.title3,
+    color: COLORS.text,
+    textAlign: "center",
+  },
+  cardMeta: {
+    ...TYPE.footnote,
+    color: COLORS.textSecondary,
+    textAlign: "center",
+    marginTop: 2,
+    marginBottom: 10,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: COLORS.border,
+    alignSelf: "stretch",
+    marginVertical: 20,
+  },
+  priceLabel: { ...TYPE.overline, color: COLORS.textMuted, marginBottom: 4 },
+  priceValue: {
+    ...TYPE.display,
+    ...TYPE.tabular,
+    fontSize: 40,
+    lineHeight: 48,
+    color: COLORS.text,
+    marginBottom: 12,
+  },
+  dealBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: RADIUS.full,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderWidth: 1,
+  },
+  dealBadgeText: { ...TYPE.footnote, ...TYPE.tabular, fontWeight: "600" },
+  detailList: { alignSelf: "stretch", gap: 12, marginTop: 20 },
+  detailRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingVertical: 14,
+    gap: 12,
+    minHeight: 28,
   },
-  backBtn: { width: 40, height: 40, justifyContent: "center" },
-  backText: { color: "white", fontSize: 28 },
-  headerTitle: { color: "white", fontSize: 16, fontWeight: "700" },
-  progressBar: { height: 3, backgroundColor: "#1A1A1A" },
-  progressFill: { height: 3, backgroundColor: "#0057FF" },
-  summaryCard: {
-    backgroundColor: "#111111",
-    borderRadius: 20,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: "#2A2A2A",
-    alignItems: "center",
-  },
-  cardThumb: {
-    width: 80,
-    height: 110,
-    backgroundColor: "#222222",
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 16,
-    overflow: "hidden",
-  },
-  cardName: {
-    color: "white",
-    fontSize: 18,
-    fontWeight: "700",
-    textAlign: "center",
-    marginBottom: 8,
-  },
-  gradePill: {
-    backgroundColor: "#FFD700",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-  },
-  gradePillText: { color: "#000", fontSize: 12, fontWeight: "700" },
-  divider: {
-    height: 1,
-    backgroundColor: "#2A2A2A",
-    width: "100%",
-    marginVertical: 20,
-  },
-  priceLabel: {
-    color: "#888888",
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.5,
-    marginBottom: 6,
-  },
-  priceValue: {
-    color: "white",
-    fontSize: 48,
-    fontWeight: "900",
-    marginBottom: 16,
-  },
-  methodRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 16,
-  },
-  methodText: { color: "#888888", fontSize: 15 },
-  dealBadge: {
-    backgroundColor: "rgba(0,200,83,0.15)",
-    borderRadius: 100,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: "rgba(0,200,83,0.3)",
-  },
-  dealBadgeText: { color: "#00C853", fontSize: 13, fontWeight: "700" },
-  confirmBtn: {
-    backgroundColor: "#0057FF",
-    height: 60,
-    borderRadius: 16,
+  detailLabel: { ...TYPE.subhead, color: COLORS.textSecondary },
+  detailValueRow: { flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 },
+  detailValue: { ...TYPE.subhead, fontWeight: "600", color: COLORS.text, flexShrink: 1, textAlign: "right" },
+  optionBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
-  confirmBtnText: {
-    color: "white",
-    fontWeight: "700",
-    fontSize: 17,
-    letterSpacing: 0.5,
-  },
-  successOverlay: {
-    flex: 1,
-    backgroundColor: "#000000",
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  textBtn: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  textBtnText: { ...TYPE.subhead, fontWeight: "600", color: COLORS.textSecondary },
   successCircle: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: "#00C853",
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: `${COLORS.success}1F`,
+    borderWidth: 1,
+    borderColor: `${COLORS.success}59`,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 24,
+    marginBottom: 16,
   },
-  successTitle: { color: "white", fontSize: 28, fontWeight: "700" },
-  successSub: { color: "#888888", fontSize: 16, marginTop: 8 },
+  successTitle: { ...TYPE.title2, color: COLORS.text },
+  successSub: { ...TYPE.subhead, color: COLORS.textSecondary, marginTop: 4 },
+  receiptCardRow: { flexDirection: "row", gap: 12, alignItems: "center", alignSelf: "stretch" },
+  receiptCardName: { ...TYPE.headline, color: COLORS.text },
+  receiptCardMeta: { ...TYPE.footnote, color: COLORS.textSecondary, marginTop: 2 },
 });

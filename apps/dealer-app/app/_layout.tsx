@@ -2,7 +2,8 @@ import { Stack, useRouter, useSegments } from "expo-router";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
-import { View, LogBox, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, LogBox, Text, StyleSheet } from "react-native";
+import { Button } from "../src/components/ui/Button";
 
 LogBox.ignoreAllLogs();
 
@@ -14,16 +15,6 @@ import { AskRslFab } from "../src/components/assistant/AskRslFab";
 import { AssistantModal } from "../src/components/assistant/AssistantModal";
 import { GlobalSSEProvider } from "../src/components/GlobalSSEProvider";
 import { COLORS } from "../src/constants/theme";
-import RSLLoader from "../src/components/RSLLoader";
-import {
-  useFonts,
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_600SemiBold,
-  Inter_700Bold,
-  Inter_800ExtraBold,
-  Inter_900Black,
-} from "@expo-google-fonts/inter";
 import { apiClient } from "../src/lib/apiClient";
 
 /**
@@ -115,22 +106,16 @@ export function ErrorBoundary({
 }) {
   return (
     <View style={styles.errorRoot}>
-      <Text style={styles.errorTitle}>RSL Cards</Text>
+      <Text style={styles.errorTitle}>Something went wrong</Text>
       <Text style={styles.errorBody}>
-        An unexpected error occurred. Please tap below to reload.
+        RSL Cards hit an unexpected problem. Reload to pick up where you left off.
       </Text>
       {!!error?.message && (
         <Text style={styles.errorDetail} numberOfLines={3}>
           {error.message}
         </Text>
       )}
-      <TouchableOpacity
-        onPress={retry}
-        activeOpacity={0.8}
-        style={styles.errorBtn}
-      >
-        <Text style={styles.errorBtnText}>Reload App</Text>
-      </TouchableOpacity>
+      <Button label="Reload app" onPress={retry} icon="refresh" style={{ minWidth: 200 }} />
     </View>
   );
 }
@@ -138,25 +123,10 @@ export function ErrorBoundary({
 export default function RootLayout() {
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
   const { isAuthenticated } = useAuthStore();
-  const [fontsLoaded, fontError] = useFonts({
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-    Inter_700Bold,
-    Inter_800ExtraBold,
-    Inter_900Black,
-  });
-
-  const ready = fontsLoaded || !!fontError;
-
-  // Never return null — blank root trees race expo-router and can fatal.
-  if (!ready) {
-    return (
-      <View style={styles.bootRoot}>
-        <RSLLoader size={80} />
-      </View>
-    );
-  }
+  const segments = useSegments();
+  // The assistant button lives on the four main tabs only, so it never covers
+  // a form's bottom button or a flow like buy, sell and onboarding.
+  const showAskRsl = isAuthenticated && segments[0] === "(tabs)";
 
   return (
     <QueryProvider>
@@ -206,7 +176,7 @@ export default function RootLayout() {
             </Stack>
           </AuthGuard>
         </GlobalSSEProvider>
-        {isAuthenticated && (
+        {showAskRsl && (
           <AskRslFab onPress={() => setIsAssistantOpen(true)} />
         )}
         {isAuthenticated && (
@@ -224,45 +194,34 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   bootRoot: {
     flex: 1,
-    backgroundColor: "#000000",
+    backgroundColor: COLORS.background,
     alignItems: "center",
     justifyContent: "center",
   },
   errorRoot: {
     flex: 1,
-    backgroundColor: "#000000",
+    backgroundColor: COLORS.background,
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
   },
   errorTitle: {
-    color: "#FFFFFF",
+    color: COLORS.text,
     fontSize: 20,
-    fontWeight: "bold",
+    fontWeight: "700",
     marginBottom: 12,
   },
   errorBody: {
-    color: "#9ca3af",
+    color: COLORS.textSecondary,
     fontSize: 14,
     textAlign: "center",
     marginBottom: 12,
     lineHeight: 20,
   },
   errorDetail: {
-    color: "#6b7280",
+    color: COLORS.textMuted,
     fontSize: 12,
     textAlign: "center",
     marginBottom: 24,
-  },
-  errorBtn: {
-    backgroundColor: "#2563eb",
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 8,
-  },
-  errorBtnText: {
-    color: "#FFFFFF",
-    fontWeight: "600",
-    fontSize: 16,
   },
 });

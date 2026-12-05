@@ -3,14 +3,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import {
   View,
   Text,
-  TouchableOpacity,
   ScrollView,
   StyleSheet,
-  ActivityIndicator,
-  Image,
   Linking,
   Modal,
   TextInput,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -19,8 +18,20 @@ import { useInventoryItem } from "../../src/hooks/useCardScan";
 import { format } from "date-fns";
 import type { EbaySoldItem, EbaySearchItem } from "../../src/services/cardService";
 import { isGraded } from "../../src/utils/gradeHelper";
-import RSLLoader from "../../src/components/RSLLoader";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { Button } from "../../src/components/ui/Button";
+import { CardThumb } from "../../src/components/ui/CardThumb";
+import { GradeBadge } from "../../src/components/ui/GradeBadge";
+import { SectionLabel } from "../../src/components/ui/SectionLabel";
+import { EmptyState } from "../../src/components/ui/EmptyState";
+import { FadeInView } from "../../src/components/ui/FadeInView";
+import { Skeleton, SkeletonRow } from "../../src/components/ui/Skeleton";
+import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../../src/constants/theme";
+import { formatMoney, formatPercent } from "../../src/utils/format";
+import { BuyFooter, BuyStepHeader } from "./_layout";
 
+/** "Raw" or "Grade 9.5", as shown on chips and labels. */
+const gradeChipLabel = (g: string) => (g === "RAW" ? "Raw" : `Grade ${g}`);
 const safeFormatDate = (dateVal: string | number | undefined | null) => {
   if (!dateVal) return "—";
   const date = new Date(dateVal);
@@ -36,8 +47,6 @@ const getListingUrl = (sale: any) => {
   }
   return null;
 };
-
-const STEP_PCT = "40%";
 
 // Cleaning helper to strip out grading terms from search keywords
 function cleanQueryString(query: string): string {
@@ -183,51 +192,33 @@ function DealRatingBadge({
 }) {
   if (!buyPrice || !avgComp) return null;
   const ratio = buyPrice / avgComp;
-  let bg = "#FFB300",
-    label = "FAIR PRICE",
-    icon = "↔";
+  let color = COLORS.textSecondary,
+    label = "Fair price",
+    icon: keyof typeof Ionicons.glyphMap = "swap-horizontal-outline";
   if (ratio <= 0.85) {
-    bg = "#00C853";
-    label = "GREAT DEAL";
-    icon = "🔥";
+    color = COLORS.success;
+    label = "Great deal";
+    icon = "flame-outline";
   } else if (ratio <= 0.95) {
-    bg = "#00C853";
-    label = "GOOD DEAL";
-    icon = "✓";
+    color = COLORS.success;
+    label = "Good deal";
+    icon = "checkmark-circle-outline";
   } else if (ratio > 1.05) {
-    bg = "#E8001C";
-    label = "OVERPAYING";
-    icon = "⚠";
+    color = COLORS.warning;
+    label = "Overpaying";
+    icon = "alert-circle-outline";
   }
   return (
     <View style={{ alignItems: "center", marginVertical: 16 }}>
       <View
-        style={{
-          backgroundColor: bg,
-          borderRadius: 100,
-          paddingHorizontal: 28,
-          paddingVertical: 10,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 8,
-        }}
+        style={[styles.dealPill, { backgroundColor: `${color}1F`, borderColor: `${color}59` }]}
+        accessibilityLabel={`${label}, buying at ${Math.round(ratio * 100)}% of the 30-day median`}
       >
-        <Text style={{ color: "white", fontSize: 16, fontWeight: "700" }}>
-          {icon}
-        </Text>
-        <Text
-          style={{
-            color: "white",
-            fontSize: 15,
-            fontWeight: "900",
-            letterSpacing: 1,
-          }}
-        >
-          {label}
-        </Text>
+        <Ionicons name={icon} size={ICON_SIZE.sm} color={color} />
+        <Text style={[styles.dealPillText, { color }]}>{label}</Text>
       </View>
-      <Text style={{ color: "#888888", fontSize: 12, marginTop: 6 }}>
-        Buying at {Math.round(ratio * 100)}% of 30d median comp
+      <Text style={styles.dealCaption}>
+        Buying at {Math.round(ratio * 100)}% of the 30-day median
       </Text>
     </View>
   );
@@ -479,90 +470,104 @@ export default function BuyCompsScreen() {
   const isLoadingAll = !isExisting && primaryLoading;
   const isErrorAll = false;
 
-  const initials =
-    card?.player_name
-      ?.split(" ")
-      .map((w: string) => w[0])
-      .join("")
-      .slice(0, 2) ?? "?";
+  const headerPhoto: string | undefined =
+    activeCard?.photos?.[0] ||
+    (activeTab?.capturedPhoto ? `data:image/jpeg;base64,${activeTab.capturedPhoto}` : undefined);
+  const cardMeta = [[card?.year, card?.set_name].filter(Boolean).join(" "), card?.variation || "Base"]
+    .filter(Boolean)
+    .join(" · ");
+  const cardGradeLabel = card?.grading
+    ? `${card.grading.company ?? ""} ${card.grading.grade ?? ""}`.trim() || "Raw"
+    : "Raw";
+  const selectedGradeLabel = gradeChipLabel(selectedGradeKey);
+
+  const sourceTabs = [
+    { id: "ebay_sold", label: "eBay sold", count: filteredEbaySold30.length },
+    { id: "ebay_active", label: "eBay active", count: filteredEbayActive.length },
+    { id: "myslabs_sold", label: "MySlabs sold", count: filteredMyslabsSold30.length },
+    { id: "myslabs_active", label: "MySlabs active", count: filteredMyslabsActive.length },
+  ];
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Text style={styles.backText}>‹</Text>
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>BUY — Step 2 of 5</Text>
-        <View style={{ width: 40 }} />
-      </View>
-      <View style={styles.progressBar}>
-        <View style={[styles.progressFill, { width: STEP_PCT }]} />
-      </View>
+      <BuyStepHeader title="Comps" step={2} />
 
-      <ScrollView 
-        contentContainerStyle={{ paddingBottom: 100 }}
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 32 }}
         showsVerticalScrollIndicator={false}
       >
-        {/* ── CARD TITLE HEADER ── */}
-        <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 }}>
-          <Text style={{ color: "white", fontSize: 20, fontWeight: "800" }}>
-            {card?.year} {card?.set_name} {card?.player_name}
-          </Text>
-          <Text style={{ color: "#888888", fontSize: 13, marginTop: 4 }}>
-            {card?.variation || "Base"} {card?.grading ? `· ${card.grading.company} ${card.grading.grade}` : "· RAW"}
-          </Text>
+        {/* Card being bought */}
+        <View style={styles.cardHeaderContainer}>
+          <CardThumb uri={headerPhoto} width={56} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardName} numberOfLines={2}>
+              {card?.player_name || "Unknown player"}
+            </Text>
+            {!!cardMeta && (
+              <Text style={styles.cardMeta} numberOfLines={2}>
+                {cardMeta}
+              </Text>
+            )}
+            <View style={{ marginTop: 6 }}>
+              <GradeBadge grade={cardGradeLabel} />
+            </View>
+          </View>
         </View>
 
-        {/* Grade Selector Pills */}
-        <Text style={[styles.sectionLabel, { paddingHorizontal: 20, marginTop: 12 }]}>
-          COMPARE OTHER GRADES
-        </Text>
-        <View style={{ marginVertical: 8 }}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 20, gap: 10 }}
-          >
-            {gradesList.map((item) => {
-              const isSelected = selectedGradeKey === item;
-              return (
-                <TouchableOpacity
-                  key={item}
-                  onPress={() => setSelectedGradeKey(item)}
-                  style={{
-                    paddingVertical: 10,
-                    paddingHorizontal: 16,
-                    backgroundColor: isSelected ? "#0057FF" : "#1A1A1A",
-                    borderRadius: 12,
-                    borderWidth: 1,
-                    borderColor: isSelected ? "#0057FF" : "#2D2D2D",
-                  }}
-                >
-                  <Text style={{ color: isSelected ? "white" : "#AAAAAA", fontSize: 13, fontWeight: "700" }}>
-                    {item === "RAW" ? "RAW" : `GRADE ${item}`}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+        {/* Grade selector */}
+        <View style={{ paddingHorizontal: 20 }}>
+          <SectionLabel style={{ marginTop: 0 }}>Compare grades</SectionLabel>
         </View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}
+        >
+          {gradesList.map((item) => {
+            const isSelected = selectedGradeKey === item;
+            return (
+              <Tappable
+                key={item}
+                onPress={() => setSelectedGradeKey(item)}
+                pressScale={0.94}
+                hitSlop={CHIP_HIT_SLOP}
+                accessibilityState={{ selected: isSelected }}
+                accessibilityLabel={gradeChipLabel(item)}
+                style={[styles.chip, isSelected && styles.chipSelected]}
+              >
+                <Text style={[styles.chipText, isSelected && styles.chipTextSelected]}>
+                  {gradeChipLabel(item)}
+                </Text>
+              </Tappable>
+            );
+          })}
+        </ScrollView>
 
-        {/* Loading / Error States */}
+        {/* Loading / error states */}
         {isLoadingAll && (
-          <View style={{ alignItems: "center", paddingVertical: 60 }}>
-            <RSLLoader size={32} />
+          <View style={{ paddingHorizontal: 20, marginTop: 20 }} accessibilityLabel="Loading comps">
+            <Skeleton height={168} radius={RADIUS.lg} />
+            <View style={{ marginTop: 16 }}>
+              {Array.from({ length: 4 }).map((_, i) => (
+                <SkeletonRow key={i} />
+              ))}
+            </View>
           </View>
         )}
 
         {isErrorAll && (
           <View style={styles.errorBox}>
-            <Ionicons name="alert-circle-outline" size={32} color="#E8001C" />
-            <Text style={{ color: "#E8001C", fontWeight: "700", marginTop: 8, marginBottom: 8 }}>
-              Failed to load comps
-            </Text>
-            <TouchableOpacity onPress={() => fetchCompsForAllGrades(card)}>
-              <Text style={{ color: "#0057FF", fontWeight: "700" }}>Retry</Text>
-            </TouchableOpacity>
+            <Ionicons name="alert-circle-outline" size={ICON_SIZE.xl} color={COLORS.dangerText} />
+            <Text style={styles.errorTitle}>Couldn't load comps</Text>
+            <Text style={styles.errorText}>Check your connection and try again.</Text>
+            <Button
+              label="Try again"
+              variant="secondary"
+              size="sm"
+              onPress={() => fetchCompsForAllGrades(card)}
+              style={{ marginTop: 12 }}
+            />
           </View>
         )}
 
@@ -570,75 +575,70 @@ export default function BuyCompsScreen() {
           <>
             {sold30.length > 0 ? (
               <>
-                {/* Stats Dashboard */}
-                <View style={styles.avgBox}>
-                  <Text style={styles.avgLabel}>
-                    MEDIAN COMP PRICE ({selectedGradeKey === "RAW" ? "RAW" : `GRADE ${selectedGradeKey}`})
-                  </Text>
-                  <Text style={styles.avgValue}>
-                    {median30 > 0 ? `$${median30.toFixed(2)}` : "—"}
+                {/* Stats */}
+                <FadeInView style={styles.avgBox}>
+                  <Text style={styles.avgLabel}>Median sold · {selectedGradeLabel}</Text>
+                  <Text style={styles.avgValue} accessibilityLabel={`Median sold price ${median30 > 0 ? formatMoney(median30) : "not available"}`}>
+                    {median30 > 0 ? formatMoney(median30) : "—"}
                   </Text>
                   {median7 > 0 && median30 > 0 && (
-                    <Text
-                      style={{
-                        color: trend >= 0 ? "#00C853" : "#E8001C",
-                        fontSize: 13,
-                        fontWeight: "700",
-                        marginTop: 4,
-                      }}
-                    >
-                      {trend >= 0 ? "↑" : "↓"} {Math.abs(trend).toFixed(1)}% (7d vs 30d median)
-                    </Text>
+                    <View style={styles.trendRow}>
+                      <Ionicons
+                        name={trend >= 0 ? "arrow-up" : "arrow-down"}
+                        size={ICON_SIZE.sm}
+                        color={trend >= 0 ? COLORS.success : COLORS.dangerText}
+                      />
+                      <Text style={[styles.trendText, { color: trend >= 0 ? COLORS.success : COLORS.dangerText }]}>
+                        {formatPercent(Math.abs(trend), false)}
+                      </Text>
+                      <Text style={styles.trendCaption}>7-day vs 30-day median</Text>
+                    </View>
                   )}
-                  
-                  {/* Detailed Metadata Breakdown */}
+
                   <View style={styles.statsDivider} />
                   <View style={styles.statsList}>
                     <View style={styles.statsRow}>
-                      <Text style={styles.statsLabel}>Average Price</Text>
+                      <Text style={styles.statsLabel}>Average price</Text>
                       <Text style={styles.statsValue}>
-                        ${(sold30.reduce((acc, curr) => acc + parseFloat(curr.soldPrice?.value || "0"), 0) / sold30.length).toFixed(2)}
+                        {formatMoney(sold30.reduce((acc, curr) => acc + parseFloat(curr.soldPrice?.value || "0"), 0) / sold30.length)}
                       </Text>
                     </View>
                     <View style={styles.statsRow}>
-                      <Text style={styles.statsLabel}>Sales Range</Text>
+                      <Text style={styles.statsLabel}>Sales range</Text>
                       <Text style={styles.statsValue}>
-                        ${minPrice.toFixed(2)} - ${maxPrice.toFixed(2)}
+                        {formatMoney(minPrice)} – {formatMoney(maxPrice)}
                       </Text>
                     </View>
                     <View style={styles.statsRow}>
-                      <Text style={styles.statsLabel}>Verified Sales</Text>
-                      <Text style={styles.statsValue}>
-                        {sold30.length} items
-                      </Text>
+                      <Text style={styles.statsLabel}>Verified sales</Text>
+                      <Text style={styles.statsValue}>{sold30.length}</Text>
                     </View>
                     <View style={styles.statsRow}>
-                      <Text style={styles.statsLabel}>Date Range</Text>
-                      <Text style={styles.statsValue}>
-                        {dateRangeStr}
-                      </Text>
+                      <Text style={styles.statsLabel}>Date range</Text>
+                      <Text style={styles.statsValue}>{dateRangeStr}</Text>
                     </View>
                     <View style={styles.statsRow}>
-                      <Text style={styles.statsLabel}>Comp Source</Text>
-                      <Text style={[styles.statsValue, { color: "#0057FF" }]}>
-                        eBay & MySlabs
-                      </Text>
+                      <Text style={styles.statsLabel}>Sources</Text>
+                      <Text style={styles.statsValue}>eBay and MySlabs</Text>
                     </View>
                   </View>
-                </View>
+                </FadeInView>
 
-                {/* Sparkline pricing trend */}
+                {/* Sparkline price trend */}
                 {sparklineData.length > 0 && (
-                  <View style={{ paddingHorizontal: 20, marginBottom: 16 }}>
-                    <Text style={styles.sectionLabel}>30-DAY PRICE TREND</Text>
-                    <View style={styles.sparklineContainer}>
+                  <View style={{ paddingHorizontal: 20 }}>
+                    <SectionLabel style={{ marginTop: 0 }}>Recent sales</SectionLabel>
+                    <View
+                      style={styles.sparklineContainer}
+                      accessibilityLabel={`Last ${sparklineData.length} sales, oldest to newest`}
+                    >
                       {sparklineData.map((v, i) => (
                         <View key={i} style={{ flex: 1, alignItems: "center" }}>
                           <View
                             style={{
                               width: "100%",
                               height: Math.max((v / maxSpark) * 48, 4),
-                              backgroundColor: i === sparklineData.length - 1 ? "#00C853" : "#0057FF",
+                              backgroundColor: i === sparklineData.length - 1 ? COLORS.primaryText : COLORS.border,
                               borderRadius: 3,
                             }}
                           />
@@ -648,52 +648,41 @@ export default function BuyCompsScreen() {
                   </View>
                 )}
 
-                {/* Deal Rating Calculator */}
+                {/* Deal rating */}
                 <DealRatingBadge buyPrice={activeTab?.price} avgComp={median30} />
 
-                {/* Comps Source Tab Selector */}
-                <View style={{ marginTop: 16, paddingBottom: 10 }}>
-                  <ScrollView 
-                    horizontal 
-                    showsHorizontalScrollIndicator={false} 
-                    contentContainerStyle={{ paddingHorizontal: 20, gap: 10 }}
-                  >
-                    {[
-                      { id: "ebay_sold", label: "eBay Sold" },
-                      { id: "ebay_active", label: "eBay Active" },
-                      { id: "myslabs_sold", label: "MySlabs Sold" },
-                      { id: "myslabs_active", label: "MySlabs Active" },
-                    ].map((tab) => {
-                      const isActive = compsSourceTab === tab.id;
-                      return (
-                        <TouchableOpacity
-                          key={tab.id}
-                          activeOpacity={0.7}
-                          onPress={() => setCompsSourceTab(tab.id as any)}
-                          style={{
-                            paddingVertical: 8,
-                            paddingHorizontal: 16,
-                            backgroundColor: isActive ? "#0057FF" : "#1A1A1A",
-                            borderRadius: 20,
-                            borderWidth: 1,
-                            borderColor: isActive ? "#0057FF" : "#2A2A2A",
-                          }}
-                        >
-                          <Text style={{
-                            color: isActive ? "#FFF" : "#AAA",
-                            fontSize: 13,
-                            fontWeight: isActive ? "600" : "400"
-                          }}>
-                            {tab.label}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
+                {/* Comp source selector */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={{ marginTop: 8 }}
+                  contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}
+                >
+                  {sourceTabs.map((tab) => {
+                    const isActive = compsSourceTab === tab.id;
+                    return (
+                      <Tappable
+                        key={tab.id}
+                        onPress={() => setCompsSourceTab(tab.id as any)}
+                        pressScale={0.94}
+                        hitSlop={CHIP_HIT_SLOP}
+                        accessibilityState={{ selected: isActive }}
+                        accessibilityLabel={`${tab.label}, ${tab.count}`}
+                        style={[styles.chip, isActive && styles.chipSelected]}
+                      >
+                        <Text style={[styles.chipText, isActive && styles.chipTextSelected]}>
+                          {tab.label}
+                        </Text>
+                        <Text style={[styles.chipCount, isActive && styles.chipTextSelected]}>
+                          {tab.count}
+                        </Text>
+                      </Tappable>
+                    );
+                  })}
+                </ScrollView>
 
-                {/* Tabular Lists */}
-                <View style={{ paddingHorizontal: 20, marginTop: 8 }}>
+                {/* Listings */}
+                <View style={{ paddingHorizontal: 20, marginTop: 12 }}>
                   {(() => {
                     let currentData: any[] = [];
                     if (compsSourceTab === "ebay_sold") {
@@ -708,83 +697,65 @@ export default function BuyCompsScreen() {
 
                     if (currentData.length === 0) {
                       return (
-                        <Text style={styles.noDataListText}>
-                          No comps listing found for this tab.
-                        </Text>
+                        <EmptyState
+                          icon="search-outline"
+                          title="No listings here"
+                          message="Try another source or grade."
+                        />
                       );
                     }
 
+                    const isSold = compsSourceTab.includes("sold");
                     return (
                       <View style={styles.sectionCard}>
-                        <View style={styles.tableHeader}>
-                          <Text style={{ flex: 0.15, color: "#888", fontSize: 10, fontWeight: "600" }}>IMG</Text>
-                          <Text style={{ flex: 0.55, color: "#888", fontSize: 10, fontWeight: "600", paddingLeft: 8 }}>TITLE & COND.</Text>
-                          <Text style={{ flex: 0.3, color: "#888", fontSize: 10, fontWeight: "600", textAlign: "right" }}>PRICE & DATE</Text>
-                        </View>
-                        
-                        {currentData.slice(0, compsSourceTab.includes("sold") ? salesVisibleCount : activeVisibleCount).map((sale, i) => {
+                        {currentData.slice(0, isSold ? salesVisibleCount : activeVisibleCount).map((sale, i) => {
                           const displayPrice = sale.soldPrice?.value ?? sale.price?.value ?? sale.displayPrice ?? "0";
                           const linkUrl = getListingUrl(sale);
+                          const isEbay = sale.platform === "eBay";
                           return (
-                            <TouchableOpacity
-                              key={`comp-${sale.platform || ""}-${sale.itemId || ""}-${i}`}
-                              activeOpacity={linkUrl ? 0.7 : 1}
-                              onPress={() => {
-                                if (linkUrl) {
-                                  Linking.openURL(linkUrl).catch(err => console.error("Could not open URL", err));
-                                }
-                              }}
-                              style={[
-                                styles.saleRow,
-                                i < currentData.length - 1 && styles.rowBorder,
-                              ]}
-                            >
-                              <View style={{ flex: 0.15, alignItems: "flex-start" }}>
-                                {sale.image?.imageUrl ? (
-                                  <Image
-                                    source={{ uri: sale.image.imageUrl }}
-                                    style={styles.compThumbnail}
-                                    resizeMode="cover"
-                                  />
-                                ) : (
-                                  <View style={styles.compThumbnailPlaceholder}>
-                                    <Ionicons name="image-outline" size={16} color="#555" />
-                                  </View>
-                                )}
-                              </View>
-                              <View style={{ flex: 0.55, paddingHorizontal: 8 }}>
-                                <Text style={{ color: "white", fontSize: 12, fontWeight: "600" }} numberOfLines={2}>
-                                  {sale.title}
-                                </Text>
-                                {sale.condition && (
-                                  <Text style={{ color: "#555555", fontSize: 10, marginTop: 4 }}>
-                                    {sale.condition}
+                            <FadeInView key={`comp-${compsSourceTab}-${sale.platform || ""}-${sale.itemId || ""}-${i}`} index={i}>
+                              <Tappable
+                                pressScale={linkUrl ? 0.98 : 1}
+                                haptic={linkUrl ? "tap" : "none"}
+                                accessibilityRole={linkUrl ? "link" : "text"}
+                                accessibilityLabel={`${sale.title}, ${formatMoney(displayPrice)}, ${isSold ? `sold ${safeFormatDate(sale.endDate)}` : "active"}${sale.platform ? `, ${sale.platform}` : ""}`}
+                                accessibilityHint={linkUrl ? "Opens the listing" : undefined}
+                                onPress={() => {
+                                  if (linkUrl) {
+                                    Linking.openURL(linkUrl).catch(err => console.error("Could not open URL", err));
+                                  }
+                                }}
+                                style={[
+                                  styles.saleRow,
+                                  i < currentData.length - 1 && styles.rowBorder,
+                                ]}
+                              >
+                                <CardThumb uri={sale.image?.imageUrl} width={36} />
+                                <View style={{ flex: 1 }}>
+                                  <Text style={styles.saleTitle} numberOfLines={2}>
+                                    {sale.title}
                                   </Text>
-                                )}
-                              </View>
-                              <View style={{ flex: 0.3, alignItems: "flex-end" }}>
-                                <Text style={styles.salePrice}>
-                                  ${parseFloat(displayPrice).toFixed(2)}
-                                </Text>
-                                <Text style={styles.saleDate}>
-                                  {compsSourceTab.includes("sold") ? safeFormatDate(sale.endDate) : "Active"}
-                                </Text>
-                                {sale.platform && (
-                                  <View
-                                    style={[
-                                      styles.platformBadge,
-                                      { backgroundColor: sale.platform === "eBay" ? "rgba(0,87,255,0.15)" : "rgba(224,31,43,0.15)" },
-                                    ]}
-                                  >
-                                    <Text
-                                      style={[styles.platformBadgeText, { color: sale.platform === "eBay" ? "#0057FF" : "#E01F2B" }]}
-                                    >
-                                      {sale.platform}
+                                  {!!sale.condition && (
+                                    <Text style={styles.saleCondition} numberOfLines={1}>
+                                      {sale.condition}
                                     </Text>
-                                  </View>
-                                )}
-                              </View>
-                            </TouchableOpacity>
+                                  )}
+                                </View>
+                                <View style={{ alignItems: "flex-end" }}>
+                                  <Text style={styles.salePrice}>{formatMoney(displayPrice)}</Text>
+                                  <Text style={styles.saleDate}>
+                                    {isSold ? safeFormatDate(sale.endDate) : "Active"}
+                                  </Text>
+                                  {sale.platform && (
+                                    <View style={[styles.platformBadge, isEbay ? styles.platformEbay : styles.platformMyslabs]}>
+                                      <Text style={[styles.platformBadgeText, { color: isEbay ? COLORS.primaryText : COLORS.dangerText }]}>
+                                        {sale.platform}
+                                      </Text>
+                                    </View>
+                                  )}
+                                </View>
+                              </Tappable>
+                            </FadeInView>
                           );
                         })}
                       </View>
@@ -793,17 +764,15 @@ export default function BuyCompsScreen() {
                 </View>
               </>
             ) : (
-              /* Verified Sales No Data Warning Message */
+              /* No verified sales for this grade */
               <View style={styles.noDataWarningBox}>
-                <Ionicons name="alert-circle" size={44} color="#FFB300" />
-                <Text style={styles.noDataWarningTitle}>
-                  No Exact Sales Data for {selectedGradeKey === "RAW" ? "RAW" : `GRADE ${selectedGradeKey}`}
-                </Text>
+                <Ionicons name="alert-circle-outline" size={ICON_SIZE.xl} color={COLORS.warning} />
+                <Text style={styles.noDataWarningTitle}>No sales found for {selectedGradeLabel}</Text>
                 <Text style={styles.noDataWarningText}>
-                  We could not find any verified comps transactions for this card matching the {selectedGradeKey === "RAW" ? "RAW" : `GRADE ${selectedGradeKey}`} grade.
+                  We couldn't find recent verified sales of this card at this grade.
                 </Text>
                 <Text style={styles.noDataWarningSubtitle}>
-                  Please choose another grade from the selector above, or continue directly to enter a purchase price manually.
+                  Pick another grade above, or continue and enter a price yourself.
                 </Text>
               </View>
             )}
@@ -811,10 +780,13 @@ export default function BuyCompsScreen() {
         )}
       </ScrollView>
 
-      {/* Persistent Action Footer */}
-      <View style={styles.bottomBar}>
-        <TouchableOpacity
-          style={styles.primaryBtn}
+      {/* Sticky action */}
+      <BuyFooter>
+        <Button
+          label="Enter price"
+          variant="buy"
+          icon="arrow-forward"
+          iconPosition="right"
           onPress={() => {
             if (activeTab?.id) {
               const bestMatchItem = activeItems.find((item) => item.image?.imageUrl);
@@ -842,268 +814,247 @@ export default function BuyCompsScreen() {
             }
             router.push("/buy/price");
           }}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.primaryBtnText}>ENTER PRICE →</Text>
-        </TouchableOpacity>
-      </View>
+        />
+      </BuyFooter>
 
-      {/* Edit Details Modal */}
+      {/* Edit details sheet */}
       <Modal
         visible={showEditModal}
         animationType="slide"
         transparent={true}
         onRequestClose={() => setShowEditModal(false)}
       >
-        <SafeAreaView style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Edit Card Details</Text>
-              <TouchableOpacity onPress={() => setShowEditModal(false)}>
-                <Text style={{ color: "#E8001C", fontSize: 16, fontWeight: "600" }}>Cancel</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
-              <Text style={styles.inputLabel}>Player Name</Text>
-              <TextInput
-                style={styles.textInput}
-                value={formPlayerName}
-                onChangeText={setFormPlayerName}
-                placeholder="e.g. Zion Williamson"
-                placeholderTextColor="#555"
-              />
-
-              <Text style={styles.inputLabel}>Year</Text>
-              <TextInput
-                style={styles.textInput}
-                value={formYear}
-                onChangeText={setFormYear}
-                placeholder="e.g. 2019"
-                placeholderTextColor="#555"
-                keyboardType="numeric"
-              />
-
-              <Text style={styles.inputLabel}>Manufacturer</Text>
-              <TextInput
-                style={styles.textInput}
-                value={formManufacturer}
-                onChangeText={setFormManufacturer}
-                placeholder="e.g. Panini"
-                placeholderTextColor="#555"
-              />
-
-              <Text style={styles.inputLabel}>Set Name</Text>
-              <TextInput
-                style={styles.textInput}
-                value={formSetName}
-                onChangeText={setFormSetName}
-                placeholder="e.g. Prizm"
-                placeholderTextColor="#555"
-              />
-
-              <Text style={styles.inputLabel}>Parallel / Variation</Text>
-              <TextInput
-                style={styles.textInput}
-                value={formVariation}
-                onChangeText={setFormVariation}
-                placeholder="e.g. Silver (or Base)"
-                placeholderTextColor="#555"
-              />
-
-              <Text style={styles.inputLabel}>Card Number</Text>
-              <TextInput
-                style={styles.textInput}
-                value={formCardNumber}
-                onChangeText={setFormCardNumber}
-                placeholder="e.g. 248"
-                placeholderTextColor="#555"
-              />
-
-              <View style={{ flexDirection: "row", gap: 12 }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Grading Co.</Text>
-                  <TextInput
-                    style={styles.textInput}
-                    value={formGradingCompany}
-                    onChangeText={setFormGradingCompany}
-                    placeholder="e.g. PSA, BGS, SGC"
-                    placeholderTextColor="#555"
-                    autoCapitalize="characters"
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Grade</Text>
-                  <TextInput
-                    style={styles.textInput}
-                    value={formGrade}
-                    onChangeText={setFormGrade}
-                    placeholder="e.g. 10, 9.5, 9"
-                    placeholderTextColor="#555"
-                  />
-                </View>
+        <SafeAreaView style={styles.modalOverlay} edges={["top"]}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            style={{ maxHeight: "92%" }}
+          >
+            <View style={styles.modalContent}>
+              <View style={styles.modalGrabber} />
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle} accessibilityRole="header">Card details</Text>
+                <Tappable
+                  onPress={() => setShowEditModal(false)}
+                  style={styles.modalCancel}
+                  accessibilityLabel="Cancel"
+                >
+                  <Text style={styles.modalCancelText}>Cancel</Text>
+                </Tappable>
               </View>
+              <Text style={styles.modalHint}>Check what the scan found. Comps search on these details.</Text>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingBottom: 32 }}
+                keyboardShouldPersistTaps="handled"
+              >
+                <Text style={styles.inputLabel}>Player name</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={formPlayerName}
+                  onChangeText={setFormPlayerName}
+                  placeholder="e.g. Zion Williamson"
+                  placeholderTextColor={COLORS.textMuted}
+                  selectionColor={COLORS.primaryText}
+                />
 
-              <TouchableOpacity style={styles.saveBtn} onPress={handleSaveDetails}>
-                <Text style={styles.saveBtnText}>Save Details</Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
+                <View style={styles.inputRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.inputLabel}>Year</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={formYear}
+                      onChangeText={setFormYear}
+                      placeholder="e.g. 2019"
+                      placeholderTextColor={COLORS.textMuted}
+                      keyboardType="numeric"
+                      selectionColor={COLORS.primaryText}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.inputLabel}>Card number</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={formCardNumber}
+                      onChangeText={setFormCardNumber}
+                      placeholder="e.g. 248"
+                      placeholderTextColor={COLORS.textMuted}
+                      selectionColor={COLORS.primaryText}
+                    />
+                  </View>
+                </View>
+
+                <Text style={styles.inputLabel}>Manufacturer</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={formManufacturer}
+                  onChangeText={setFormManufacturer}
+                  placeholder="e.g. Panini"
+                  placeholderTextColor={COLORS.textMuted}
+                  selectionColor={COLORS.primaryText}
+                />
+
+                <Text style={styles.inputLabel}>Set name</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={formSetName}
+                  onChangeText={setFormSetName}
+                  placeholder="e.g. Prizm"
+                  placeholderTextColor={COLORS.textMuted}
+                  selectionColor={COLORS.primaryText}
+                />
+
+                <Text style={styles.inputLabel}>Parallel or variation</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={formVariation}
+                  onChangeText={setFormVariation}
+                  placeholder="e.g. Silver (or Base)"
+                  placeholderTextColor={COLORS.textMuted}
+                  selectionColor={COLORS.primaryText}
+                />
+
+                <View style={styles.inputRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.inputLabel}>Grading company</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={formGradingCompany}
+                      onChangeText={setFormGradingCompany}
+                      placeholder="e.g. PSA, BGS, SGC"
+                      placeholderTextColor={COLORS.textMuted}
+                      autoCapitalize="characters"
+                      selectionColor={COLORS.primaryText}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.inputLabel}>Grade</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={formGrade}
+                      onChangeText={setFormGrade}
+                      placeholder="e.g. 10, 9.5, 9"
+                      placeholderTextColor={COLORS.textMuted}
+                      selectionColor={COLORS.primaryText}
+                    />
+                  </View>
+                </View>
+
+                <Button
+                  label="Save details"
+                  variant="buy"
+                  onPress={handleSaveDetails}
+                  style={{ marginTop: 24 }}
+                />
+              </ScrollView>
+            </View>
+          </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
     </SafeAreaView>
   );
 }
 
+const CHIP_HIT_SLOP = { top: 4, bottom: 4, left: 4, right: 4 };
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#000000" },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-  },
-  backBtn: { width: 40, height: 40, justifyContent: "center" },
-  backText: { color: "white", fontSize: 28 },
-  headerTitle: { color: "white", fontSize: 16, fontWeight: "700" },
-  progressBar: { height: 3, backgroundColor: "#1A1A1A" },
-  progressFill: { height: 3, backgroundColor: "#0057FF" },
+  container: { flex: 1, backgroundColor: COLORS.background },
   cardHeaderContainer: {
     flexDirection: "row",
     alignItems: "center",
-    padding: 20,
-    gap: 14,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 20,
+    gap: 12,
   },
-  cardThumb: {
-    width: 60,
-    height: 80,
-    backgroundColor: "#222222",
-    borderRadius: 8,
+  cardName: { ...TYPE.title3, color: COLORS.text },
+  cardMeta: { ...TYPE.footnote, color: COLORS.textSecondary, marginTop: 2 },
+  chip: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    gap: 6,
+    height: 40,
+    paddingHorizontal: 14,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
-  cardName: { color: "white", fontWeight: "700", fontSize: 15 },
-  gradePill: {
-    backgroundColor: "#FFD700",
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    alignSelf: "flex-start",
-    marginTop: 6,
-  },
-  gradePillText: { color: "#000", fontSize: 11, fontWeight: "700" },
+  chipSelected: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  chipText: { ...TYPE.footnote, fontWeight: "600", color: COLORS.textSecondary },
+  chipCount: { ...TYPE.caption, ...TYPE.tabular, color: COLORS.textMuted },
+  chipTextSelected: { color: COLORS.white },
   avgBox: {
     marginHorizontal: 20,
-    backgroundColor: "#111111",
-    borderRadius: 16,
+    marginTop: 20,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
     padding: 20,
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "#2A2A2A",
-    marginBottom: 16,
+    borderColor: COLORS.border,
+    marginBottom: 20,
   },
-  avgLabel: {
-    color: "#555555",
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 1.5,
-    marginBottom: 4,
-  },
-  avgValue: { color: "white", fontSize: 36, fontWeight: "900" },
-  sectionLabel: {
-    color: "#888888",
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.5,
-    marginBottom: 10,
-  },
-  sectionCard: {
-    backgroundColor: "#111111",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#2A2A2A",
-    overflow: "hidden",
-  },
-  tableHeader: {
+  avgLabel: { ...TYPE.overline, color: COLORS.textMuted, marginBottom: 4 },
+  avgValue: { ...TYPE.display, ...TYPE.tabular, color: COLORS.text },
+  trendRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
+  trendText: { ...TYPE.footnote, ...TYPE.tabular, fontWeight: "600" },
+  trendCaption: { ...TYPE.footnote, color: COLORS.textMuted, marginLeft: 4 },
+  dealPill: {
     flexDirection: "row",
-    borderBottomWidth: 1,
-    borderBottomColor: "#333",
-    paddingBottom: 8,
-    marginBottom: 8,
+    alignItems: "center",
+    gap: 6,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
     paddingHorizontal: 14,
-    paddingTop: 14,
+    paddingVertical: 8,
+  },
+  dealPillText: { ...TYPE.subhead, fontWeight: "600" },
+  dealCaption: { ...TYPE.caption, color: COLORS.textMuted, marginTop: 6 },
+  sectionCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: "hidden",
   },
   saleRow: {
     flexDirection: "row",
     alignItems: "center",
-    padding: 14,
-    justifyContent: "space-between",
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    minHeight: 64,
   },
-  rowBorder: { borderBottomWidth: 1, borderBottomColor: "#2A2A2A" },
-  compThumbnail: {
-    width: 36,
-    height: 50,
-    borderRadius: 4,
-    backgroundColor: "#222222",
-  },
-  compThumbnailPlaceholder: {
-    width: 36,
-    height: 50,
-    backgroundColor: "#22",
-    borderRadius: 4,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  salePrice: { color: "white", fontWeight: "700", fontSize: 13 },
-  saleDate: { color: "#555555", fontSize: 10, marginTop: 4 },
-  bottomBar: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    padding: 20,
-    backgroundColor: "#000000",
-    borderTopWidth: 1,
-    borderTopColor: "#2A2A2A",
-  },
-  primaryBtn: {
-    backgroundColor: "#0057FF",
-    height: 56,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  primaryBtnText: {
-    color: "white",
-    fontWeight: "700",
-    fontSize: 17,
-    letterSpacing: 0.5,
-  },
+  rowBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.border },
+  saleTitle: { ...TYPE.footnote, fontWeight: "500", color: COLORS.text },
+  saleCondition: { ...TYPE.caption, color: COLORS.textMuted, marginTop: 4 },
+  salePrice: { ...TYPE.subhead, ...TYPE.tabular, fontWeight: "600", color: COLORS.text },
+  saleDate: { ...TYPE.caption, ...TYPE.tabular, color: COLORS.textMuted, marginTop: 2 },
   platformBadge: {
-    borderRadius: 4,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 0,
-    marginTop: 6,
+    borderRadius: RADIUS.xs,
+    marginTop: 4,
     paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingVertical: 1,
   },
-  platformBadgeText: {
-    fontWeight: "800",
-    textTransform: "uppercase",
-    fontSize: 9,
-  },
+  platformEbay: { backgroundColor: `${COLORS.primary}26` },
+  platformMyslabs: { backgroundColor: `${COLORS.danger}26` },
+  platformBadgeText: { ...TYPE.caption, fontWeight: "600" },
   errorBox: {
     marginHorizontal: 20,
-    backgroundColor: "#1A1A1A",
-    borderRadius: 16,
+    marginTop: 20,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 24,
     alignItems: "center",
   },
+  errorTitle: { ...TYPE.headline, color: COLORS.text, marginTop: 8 },
+  errorText: { ...TYPE.subhead, color: COLORS.textMuted, marginTop: 4, textAlign: "center" },
   statsDivider: {
     width: "100%",
-    height: 1,
-    backgroundColor: "#2A2A2A",
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: COLORS.border,
     marginVertical: 16,
   },
   statsList: {
@@ -1113,116 +1064,92 @@ const styles = StyleSheet.create({
   statsRow: {
     flexDirection: "row",
     justifyContent: "space-between",
+    gap: 12,
   },
-  statsLabel: {
-    color: "#888888",
-    fontSize: 12,
-  },
-  statsValue: {
-    color: "white",
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  noDataListText: {
-    color: "#555",
-    fontSize: 13,
-    marginTop: 16,
-    fontStyle: "italic",
-    textAlign: "center",
-  },
+  statsLabel: { ...TYPE.footnote, color: COLORS.textSecondary },
+  statsValue: { ...TYPE.footnote, ...TYPE.tabular, fontWeight: "600", color: COLORS.text, flexShrink: 1, textAlign: "right" },
   noDataWarningBox: {
     marginHorizontal: 20,
-    backgroundColor: "#111111",
-    borderRadius: 16,
+    marginTop: 20,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
     padding: 24,
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "#332200",
+    borderColor: COLORS.border,
   },
   noDataWarningTitle: {
-    color: "#FFB300",
-    fontSize: 15,
-    fontWeight: "800",
-    marginTop: 10,
+    ...TYPE.headline,
+    color: COLORS.text,
+    marginTop: 12,
     textAlign: "center",
   },
   noDataWarningText: {
-    color: "#AAAAAA",
-    fontSize: 13,
+    ...TYPE.subhead,
+    color: COLORS.textSecondary,
     textAlign: "center",
-    marginTop: 8,
-    lineHeight: 18,
+    marginTop: 6,
   },
   noDataWarningSubtitle: {
-    color: "#666666",
-    fontSize: 11,
+    ...TYPE.footnote,
+    color: COLORS.textMuted,
     textAlign: "center",
-    marginTop: 10,
-    fontStyle: "italic",
-    lineHeight: 16,
+    marginTop: 8,
   },
   sparklineContainer: {
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 4,
     height: 56,
-    marginTop: 10,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.85)",
+    backgroundColor: "rgba(0,0,0,0.6)",
     justifyContent: "flex-end",
   },
   modalContent: {
-    backgroundColor: "#111111",
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: RADIUS.xl,
+    borderTopRightRadius: RADIUS.xl,
     paddingHorizontal: 20,
-    paddingTop: 20,
-    maxHeight: "90%",
+    paddingTop: 8,
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderBottomWidth: 0,
+    borderColor: COLORS.border,
+  },
+  modalGrabber: {
+    alignSelf: "center",
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: COLORS.border,
+    marginBottom: 8,
   },
   modalHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 20,
   },
-  modalTitle: {
-    color: "white",
-    fontSize: 18,
-    fontWeight: "700",
-  },
+  modalTitle: { ...TYPE.title3, color: COLORS.text },
+  modalCancel: { minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "flex-end" },
+  modalCancelText: { ...TYPE.callout, fontWeight: "600", color: COLORS.primaryText },
+  modalHint: { ...TYPE.footnote, color: COLORS.textMuted, marginBottom: 8 },
+  inputRow: { flexDirection: "row", gap: 12 },
   inputLabel: {
-    color: "#888888",
-    fontSize: 12,
+    ...TYPE.footnote,
     fontWeight: "600",
+    color: COLORS.textSecondary,
     marginBottom: 6,
     marginTop: 12,
   },
   textInput: {
-    backgroundColor: "#1A1A1A",
-    color: "white",
-    borderRadius: 10,
+    ...TYPE.body,
+    height: 48,
+    backgroundColor: COLORS.background,
+    color: COLORS.text,
+    borderRadius: RADIUS.md,
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 14,
     borderWidth: 1,
-    borderColor: "#2A2A2A",
-  },
-  saveBtn: {
-    backgroundColor: "#0057FF",
-    height: 50,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 24,
-    marginBottom: 30,
-  },
-  saveBtnText: {
-    color: "white",
-    fontWeight: "700",
-    fontSize: 16,
+    borderColor: COLORS.border,
   },
 });

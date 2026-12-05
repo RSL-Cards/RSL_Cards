@@ -1,9 +1,10 @@
 import React from "react";
-import { View, StyleSheet, TouchableOpacity } from "react-native";
-import { Typography } from "./ui/Typography";
-import { COLORS, SPACING, RADIUS } from "../constants/theme";
+import { View, Text, StyleSheet } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../constants/theme";
 import { useRouter } from "expo-router";
 import { useActiveDailyLog } from "../hooks/useDashboard";
+import { Tappable } from "./ui/Tappable";
 
 export function ActiveLogIndicator() {
   const router = useRouter();
@@ -12,26 +13,27 @@ export function ActiveLogIndicator() {
   return (
     <View style={styles.container}>
       {activeLog ? (
-        <View style={styles.activeRow}>
-          <View style={styles.greenDot} />
-          <Typography variant="caption" weight="700" color={COLORS.success}>
-            ACTIVE LOG: {activeLog.name.toUpperCase()}
-          </Typography>
+        <View style={[styles.row, styles.activeRow]} accessibilityLabel={`Recording to ${activeLog.name}`}>
+          <View style={[styles.dot, { backgroundColor: COLORS.success }]} />
+          <Text style={styles.text} numberOfLines={1}>
+            Recording to <Text style={styles.strong}>{activeLog.name}</Text>
+          </Text>
         </View>
       ) : (
-        <TouchableOpacity
-          style={styles.warningRow}
+        <Tappable
+          style={[styles.row, styles.warningRow]}
           onPress={() => router.replace("/(tabs)")}
-          activeOpacity={0.8}
+          pressScale={0.98}
+          accessibilityLabel="No open log. Open a log before recording."
+          accessibilityHint="Goes to Home to open a daily log"
         >
-          <View style={styles.yellowDot} />
-          <Typography variant="caption" weight="700" color="#FFB300" style={{ flex: 1 }}>
-            NO ACTIVE LOG (TAP TO OPEN LOG BEFORE RECORDING)
-          </Typography>
-          <Typography variant="caption" weight="800" color={COLORS.primaryLight} style={{ textDecorationLine: "underline" }}>
-            OPEN LOG
-          </Typography>
-        </TouchableOpacity>
+          <Ionicons name="alert-circle-outline" size={ICON_SIZE.sm} color={COLORS.warning} />
+          <Text style={[styles.text, { flex: 1 }]} numberOfLines={2}>
+            <Text style={styles.strong}>No open log.</Text> Open one before recording.
+          </Text>
+          <Text style={styles.link}>Open log</Text>
+          <Ionicons name="chevron-forward" size={ICON_SIZE.sm} color={COLORS.primaryText} />
+        </Tappable>
       )}
     </View>
   );
@@ -39,42 +41,45 @@ export function ActiveLogIndicator() {
 
 const styles = StyleSheet.create({
   container: {
-    marginHorizontal: SPACING.lg,
-    marginTop: SPACING.md,
-    marginBottom: SPACING.xs,
+    marginHorizontal: 20,
+    marginTop: 16,
+    marginBottom: 4,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 44,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
   },
   activeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "rgba(0, 200, 83, 0.08)",
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: "rgba(0, 200, 83, 0.2)",
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.border,
   },
   warningRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "rgba(255, 179, 0, 0.08)",
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: "rgba(255, 179, 0, 0.2)",
+    backgroundColor: "rgba(251,191,36,0.08)",
+    borderColor: "rgba(251,191,36,0.3)",
   },
-  greenDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.success,
+  dot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
-  yellowDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "#FFB300",
+  text: {
+    ...TYPE.footnote,
+    color: COLORS.textSecondary,
+    flexShrink: 1,
+  },
+  strong: {
+    color: COLORS.text,
+    fontWeight: "600",
+  },
+  link: {
+    ...TYPE.footnote,
+    fontWeight: "600",
+    color: COLORS.primaryText,
   },
 });

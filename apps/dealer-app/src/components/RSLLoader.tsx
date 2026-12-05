@@ -1,119 +1,80 @@
 import React, { useEffect, useRef } from "react";
-import { View, Image, Animated, Text, StyleSheet } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
+import { View, Image, Animated, Easing, Text, StyleSheet } from "react-native";
+
+import { COLORS, RADIUS, TYPE } from "../constants/theme";
+import { useReducedMotion } from "../lib/useReducedMotion";
 
 interface RSLLoaderProps {
   size?: number;
   label?: string;
 }
 
+const TRACK_WIDTH = 120;
+const BAR_WIDTH = 40;
+
 /**
- * Professional RSL Cards Loading Component for Mobile
- * Matches the luxury web and web-dashboard experience with official branding,
- * ambient glow, shimmering laser progress bar, and micro-typography.
+ * Branded loading state: the RSL logo breathing gently over a thin bar with a
+ * short red segment sliding across. Calm and flat (no glow); with Reduce
+ * Motion on, it holds still.
  */
-export default function RSLLoader({ size = 80, label = "THE OPERATING SYSTEM FOR DEALERS" }: RSLLoaderProps) {
-  const animPulse = useRef(new Animated.Value(1)).current;
-  const animShimmer = useRef(new Animated.Value(0)).current;
+export default function RSLLoader({ size = 80, label = "Loading" }: RSLLoaderProps) {
+  const reduced = useReducedMotion();
+  const pulse = useRef(new Animated.Value(1)).current;
+  const slide = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    // 1. Subtle breathing pulse for logo & ambient aura
+    if (reduced) {
+      pulse.setValue(1);
+      slide.setValue(0.5);
+      return;
+    }
+
     const pulseLoop = Animated.loop(
       Animated.sequence([
-        Animated.timing(animPulse, {
-          toValue: 1.04,
-          duration: 1100,
-          useNativeDriver: true,
-        }),
-        Animated.timing(animPulse, {
-          toValue: 0.97,
-          duration: 1100,
-          useNativeDriver: true,
-        }),
+        Animated.timing(pulse, { toValue: 1.03, duration: 1100, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0.98, duration: 1100, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
       ])
     );
-
-    // 2. Shimmering laser progress bar loop
-    const shimmerLoop = Animated.loop(
-      Animated.timing(animShimmer, {
-        toValue: 1,
-        duration: 1400,
-        useNativeDriver: true,
-      })
+    const slideLoop = Animated.loop(
+      Animated.timing(slide, { toValue: 1, duration: 1200, easing: Easing.inOut(Easing.cubic), useNativeDriver: true })
     );
 
     pulseLoop.start();
-    shimmerLoop.start();
-
+    slideLoop.start();
     return () => {
       pulseLoop.stop();
-      shimmerLoop.stop();
+      slideLoop.stop();
     };
-  }, [animPulse, animShimmer]);
+  }, [reduced, pulse, slide]);
 
-  const translateX = animShimmer.interpolate({
+  const translateX = slide.interpolate({
     inputRange: [0, 1],
-    outputRange: [-90, 190],
+    outputRange: [-BAR_WIDTH, TRACK_WIDTH],
   });
 
   const logoWidth = Math.round(size * 1.8);
   const logoHeight = Math.round(size * 0.65);
 
   return (
-    <View style={styles.container}>
-      {/* Ambient Red Radial Halo */}
-      <Animated.View
-        style={[
-          styles.ambientHalo,
-          {
-            transform: [{ scale: animPulse }],
-          },
-        ]}
-      />
-
-      {/* Centered Official Logo */}
-      <Animated.View
-        style={[
-          styles.logoWrapper,
-          {
-            transform: [{ scale: animPulse }],
-          },
-        ]}
-      >
+    <View
+      style={styles.container}
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      accessibilityState={{ busy: true }}
+    >
+      <Animated.View style={[styles.logoWrapper, { transform: [{ scale: pulse }] }]}>
         <Image
           source={require("../../assets/rsl-logo.jpeg")}
-          style={{
-            width: logoWidth,
-            height: logoHeight,
-          }}
+          style={{ width: logoWidth, height: logoHeight }}
           resizeMode="contain"
         />
       </Animated.View>
 
-      {/* Glowing Tech Progress Bar */}
       <View style={styles.track}>
-        <Animated.View
-          style={[
-            styles.shimmerBeam,
-            {
-              transform: [{ translateX }],
-            },
-          ]}
-        >
-          <LinearGradient
-            colors={["transparent", "#E8001C", "#FFFFFF"]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.gradientBeam}
-          />
-        </Animated.View>
+        <Animated.View style={[styles.bar, { transform: [{ translateX }] }]} />
       </View>
 
-      {/* Micro Status Indicator */}
-      <View style={styles.statusRow}>
-        <View style={styles.statusDot} />
-        <Text style={styles.statusText}>{label}</Text>
-      </View>
+      {!!label && <Text style={styles.statusText}>{label}</Text>}
     </View>
   );
 }
@@ -123,57 +84,28 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 24,
-    position: "relative",
-  },
-  ambientHalo: {
-    position: "absolute",
-    width: 150,
-    height: 150,
-    borderRadius: 75,
-    backgroundColor: "rgba(232, 0, 28, 0.12)",
   },
   logoWrapper: {
-    marginBottom: 20,
+    marginBottom: 16,
     alignItems: "center",
     justifyContent: "center",
-    zIndex: 2,
   },
   track: {
-    width: 170,
+    width: TRACK_WIDTH,
     height: 3,
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
-    borderRadius: 9999,
+    backgroundColor: COLORS.surfaceRaised,
+    borderRadius: RADIUS.full,
     overflow: "hidden",
-    position: "relative",
   },
-  shimmerBeam: {
-    width: 80,
+  bar: {
+    width: BAR_WIDTH,
     height: 3,
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-  },
-  gradientBeam: {
-    flex: 1,
-    borderRadius: 9999,
-  },
-  statusRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 14,
-    gap: 6,
-  },
-  statusDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: "#E8001C",
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.brand,
   },
   statusText: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "#9CA3AF",
-    letterSpacing: 1.5,
-    textTransform: "uppercase",
+    ...TYPE.caption,
+    color: COLORS.textMuted,
+    marginTop: 12,
   },
 });

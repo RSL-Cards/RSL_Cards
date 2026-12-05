@@ -12,6 +12,7 @@ import { useDealTabStore } from "../stores/dealTabStore";
 import { useAuthStore } from "../stores/authStore";
 import { useRouter } from "expo-router";
 import Toast from "react-native-toast-message";
+import { recordSuccessfulScan } from "../lib/reviewPrompt";
 
 export const QUERY_KEYS = {
   ebaySold: (query: string) => ["ebay", "sold", query] as const,
@@ -45,6 +46,7 @@ export function useCardScan(type: "buy" | "sell" = "buy") {
         text1: "Card identified!",
         text2: `${data.card.player_name} — ${Math.round(data.confidence * 100)}% confidence`,
       });
+      void recordSuccessfulScan();
       if (type === "buy") {
         router.push("/buy/comps");
       } else {
@@ -91,6 +93,7 @@ export function useBarcodeScan() {
         text1: "Card found!",
         text2: data.card.player_name,
       });
+      void recordSuccessfulScan();
       router.push("/buy/comps");
     },
     onError: (error: any) => {

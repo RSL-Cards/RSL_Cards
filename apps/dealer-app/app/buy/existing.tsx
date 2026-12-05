@@ -1,21 +1,31 @@
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useState, useMemo } from "react";
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  TextInput,
-  StyleSheet,
-  ActivityIndicator,
-  FlatList,
-} from "react-native";
+import { View, Text, TextInput, StyleSheet, FlatList } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useDealTabStore } from "../../src/stores/dealTabStore";
 import { useInventory } from "../../src/hooks/useCardScan";
-import RSLLoader from "../../src/components/RSLLoader";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { IconButton } from "../../src/components/ui/IconButton";
+import { CardThumb } from "../../src/components/ui/CardThumb";
+import { GradeBadge } from "../../src/components/ui/GradeBadge";
+import { EmptyState } from "../../src/components/ui/EmptyState";
+import { FadeInView } from "../../src/components/ui/FadeInView";
+import { SkeletonRow } from "../../src/components/ui/Skeleton";
+import { Button } from "../../src/components/ui/Button";
+import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../../src/constants/theme";
+import { BuyStepHeader } from "./_layout";
 
-const STEP_PCT = "20%";
+function gradeLabel(item: any): string {
+  if (!item.grade_company || String(item.grade_company).toUpperCase() === "RAW") return "Raw";
+  return `${item.grade_company} ${item.grade_value || ""}`.trim();
+}
+
+function metaLine(item: any): string {
+  return [[item.year, item.set_name].filter(Boolean).join(" "), item.variation]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export default function AddExistingCardScreen() {
   const router = useRouter();
@@ -57,76 +67,90 @@ export default function AddExistingCardScreen() {
     router.push("/buy/comps");
   };
 
-  const renderItem = ({ item }: { item: any }) => (
-    <TouchableOpacity
-      style={styles.cardItem}
-      onPress={() => handleSelectCard(item)}
-      activeOpacity={0.7}
-    >
-      <View style={styles.cardIcon}>
-        <Ionicons name="albums-outline" size={24} color="#0057FF" />
-      </View>
-      <View style={styles.cardInfo}>
-        <Text style={styles.cardPlayer}>{item.player_name || "Unknown Player"}</Text>
-        <Text style={styles.cardMeta}>
-          {item.year} {item.set_name} {item.variation ? `- ${item.variation}` : ""}
-        </Text>
-      </View>
-      <View style={styles.cardGrade}>
-        <Text style={styles.gradeText}>
-          {item.grade_company || "RAW"} {item.grade_value || ""}
-        </Text>
-      </View>
-      <Ionicons name="chevron-forward" size={20} color="#555" />
-    </TouchableOpacity>
-  );
+  const renderItem = ({ item, index }: { item: any; index: number }) => {
+    const grade = gradeLabel(item);
+    const meta = metaLine(item);
+    return (
+      <FadeInView index={index < 9 ? index : 0}>
+        <Tappable
+          style={styles.cardItem}
+          onPress={() => handleSelectCard(item)}
+          accessibilityLabel={`${item.player_name || "Unknown player"}, ${meta}, ${grade}`}
+          accessibilityHint="Adds this card to the deal"
+        >
+          <CardThumb uri={item.photos?.[0]} width={44} />
+          <View style={styles.cardInfo}>
+            <Text style={styles.cardPlayer} numberOfLines={1}>
+              {item.player_name || "Unknown player"}
+            </Text>
+            {!!meta && (
+              <Text style={styles.cardMeta} numberOfLines={1}>
+                {meta}
+              </Text>
+            )}
+            <View style={{ marginTop: 6 }}>
+              <GradeBadge grade={grade} />
+            </View>
+          </View>
+          <Ionicons name="chevron-forward" size={ICON_SIZE.md} color={COLORS.textMuted} />
+        </Tappable>
+      </FadeInView>
+    );
+  };
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.closeBtn}>
-          <Text style={styles.closeBtnText}>✕</Text>
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>BUY — Step 1 of 5</Text>
-        <View style={{ width: 40 }} />
-      </View>
-      
-      {/* Progress */}
-      <View style={styles.progressBar}>
-        <View style={[styles.progressFill, { width: STEP_PCT }]} />
-      </View>
+      <BuyStepHeader title="From inventory" step={1} leading="close" onLeadingPress={() => router.back()} />
 
-      {/* Main Content */}
       <View style={styles.content}>
-        <Text style={styles.title}>Select Card from Inventory</Text>
-        <Text style={styles.subtitle}>Choose an existing card to add to this deal.</Text>
+        <Text style={styles.subtitle}>Pick a card you already own to add to this deal.</Text>
 
         <View style={styles.searchRow}>
-          <Ionicons name="search" color="#888" style={styles.searchIcon} />
+          <Ionicons name="search-outline" size={ICON_SIZE.md} color={COLORS.textMuted} />
           <TextInput
-            placeholder="Search by player or set..."
-            placeholderTextColor="#888"
+            placeholder="Search player or set"
+            placeholderTextColor={COLORS.textMuted}
             style={styles.searchInput}
             value={query}
             onChangeText={setQuery}
+            autoCorrect={false}
+            returnKeyType="search"
+            selectionColor={COLORS.primaryText}
+            accessibilityLabel="Search inventory"
           />
           {query.length > 0 && (
-            <TouchableOpacity onPress={() => setQuery("")}>
-              <Ionicons name="close-circle" size={20} color="#888" />
-            </TouchableOpacity>
+            <IconButton
+              icon="close-circle"
+              label="Clear search"
+              size={ICON_SIZE.md}
+              color={COLORS.textMuted}
+              onPress={() => setQuery("")}
+              style={{ marginRight: -10 }}
+            />
           )}
         </View>
 
         {isLoading ? (
-          <View style={styles.center}>
-            <RSLLoader size={32} />
+          <View style={styles.listContent}>
+            {Array.from({ length: 6 }).map((_, i) => (
+              <SkeletonRow key={i} />
+            ))}
           </View>
         ) : filteredItems.length === 0 ? (
-          <View style={styles.center}>
-            <Ionicons name="albums-outline" size={48} color="#444" style={{ marginBottom: 16 }} />
-            <Text style={styles.emptyText}>No cards found.</Text>
-          </View>
+          query ? (
+            <EmptyState
+              icon="search-outline"
+              title="No matches"
+              message={`Nothing in your inventory matches "${query}".`}
+              action={<Button label="Clear search" variant="secondary" onPress={() => setQuery("")} />}
+            />
+          ) : (
+            <EmptyState
+              icon="albums-outline"
+              title="No cards in inventory yet"
+              message="Go back and scan the card to buy it."
+            />
+          )
         ) : (
           <FlatList
             data={filteredItems}
@@ -135,6 +159,8 @@ export default function AddExistingCardScreen() {
             contentContainerStyle={styles.listContent}
             onRefresh={refetch}
             refreshing={isRefetching}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
           />
         )}
       </View>
@@ -143,114 +169,57 @@ export default function AddExistingCardScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#000000" },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-  },
-  closeBtn: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  closeBtnText: { color: "#888888", fontSize: 20 },
-  headerTitle: { color: "white", fontSize: 16, fontWeight: "700" },
-  progressBar: { height: 3, backgroundColor: "#1A1A1A" },
-  progressFill: { height: 3, backgroundColor: "#0057FF" },
+  container: { flex: 1, backgroundColor: COLORS.background },
   content: {
     flex: 1,
-    paddingTop: 24,
-  },
-  title: {
-    color: "white",
-    fontSize: 20,
-    fontWeight: "700",
-    paddingHorizontal: 20,
-    marginBottom: 4,
+    paddingTop: 16,
   },
   subtitle: {
-    color: "#888",
-    fontSize: 14,
+    ...TYPE.subhead,
+    color: COLORS.textSecondary,
     paddingHorizontal: 20,
-    marginBottom: 20,
+    marginBottom: 12,
   },
   searchRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#1A1A1A",
-    borderRadius: 12,
+    gap: 8,
+    height: 48,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
     marginHorizontal: 20,
     paddingHorizontal: 14,
-    marginBottom: 16,
+    marginBottom: 12,
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderColor: COLORS.border,
   },
-  searchIcon: { fontSize: 18, marginRight: 8 },
-  searchInput: { flex: 1, height: 48, color: "white", fontSize: 15 },
+  searchInput: { ...TYPE.body, flex: 1, height: 48, color: COLORS.text },
   listContent: {
     paddingHorizontal: 20,
-    paddingBottom: 40,
+    paddingBottom: 32,
   },
   cardItem: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#111",
-    padding: 16,
-    borderRadius: 16,
-    marginBottom: 12,
+    gap: 12,
+    backgroundColor: COLORS.surface,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.lg,
+    marginBottom: 8,
     borderWidth: 1,
-    borderColor: "#222",
-  },
-  cardIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: "rgba(0,87,255,0.1)",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 16,
+    borderColor: COLORS.border,
   },
   cardInfo: {
     flex: 1,
   },
   cardPlayer: {
-    color: "white",
-    fontSize: 16,
-    fontWeight: "600",
-    marginBottom: 4,
+    ...TYPE.headline,
+    color: COLORS.text,
   },
   cardMeta: {
-    color: "#888",
-    fontSize: 13,
-  },
-  cardGrade: {
-    backgroundColor: "#222",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    marginRight: 12,
-  },
-  gradeText: {
-    color: "#FFF",
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  center: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  loadingText: {
-    color: "#888",
-    marginTop: 16,
-    fontSize: 15,
-  },
-  emptyText: {
-    color: "#888",
-    fontSize: 15,
+    ...TYPE.footnote,
+    color: COLORS.textSecondary,
+    marginTop: 2,
   },
 });

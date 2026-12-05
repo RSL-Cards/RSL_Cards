@@ -1,14 +1,19 @@
 import React, { useState } from "react";
-import { View, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native";
+import { View, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { batchService, inventoryService, type AddInventoryItem } from "../../src/services/cardService";
-import { Typography } from "../../src/components/ui/Typography";
 import { Button } from "../../src/components/ui/Button";
-import { COLORS, SPACING, RADIUS } from "../../src/constants/theme";
-import { Ionicons } from "@expo/vector-icons";
+import { CardThumb } from "../../src/components/ui/CardThumb";
+import { GradeBadge } from "../../src/components/ui/GradeBadge";
+import { SectionLabel } from "../../src/components/ui/SectionLabel";
+import { FadeInView } from "../../src/components/ui/FadeInView";
+import { COLORS, RADIUS, TYPE } from "../../src/constants/theme";
+import { formatMoney } from "../../src/utils/format";
+import { haptics } from "../../src/lib/haptics";
 import Toast from "react-native-toast-message";
+import { BuyFooter, BuyStepHeader, batchCardPhoto, batchGradeLabel } from "./_layout";
 
 export default function MultiConfirmScreen() {
   const router = useRouter();
@@ -62,118 +67,127 @@ export default function MultiConfirmScreen() {
         console.log("Successfully added card to inventory:", payload);
       }
       
+      haptics.success();
       Toast.show({
         type: "success",
-        text1: "Success",
-        text2: `Added ${cards.length} cards to your inventory!`
+        text1: "Cards added",
+        text2: `Added ${cards.length} card${cards.length === 1 ? "" : "s"} to your inventory.`
       });
       router.push("/(tabs)/");
     } catch (err: any) {
+      haptics.error();
       Toast.show({
         type: "error",
-        text1: "Error",
-        text2: err.message || "Failed to add some cards"
+        text1: "Couldn't add all cards",
+        text2: err.message || "Some cards weren't saved. Check your connection and try again."
       });
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
-          <Ionicons name="arrow-back" size={24} color={COLORS.white} />
-        </TouchableOpacity>
-        <Typography variant="h3" weight="700" color={COLORS.white}>Confirm Batch</Typography>
-        <View style={styles.iconBtn} />
-      </View>
+  const cardWord = `card${cards.length === 1 ? "" : "s"}`;
 
-      <ScrollView contentContainerStyle={{ padding: SPACING.md }}>
-        <Typography variant="body" color={COLORS.zinc400} style={{ marginBottom: SPACING.lg }}>
-          You are about to add {cards.length} cards to your inventory.
-        </Typography>
+  return (
+    <SafeAreaView style={styles.container}>
+      <BuyStepHeader title="Confirm batch" step={3} total={3} />
+
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24 }}>
+        <Text style={styles.intro}>
+          You're about to add {cards.length} {cardWord} to your inventory.
+        </Text>
 
         <View style={styles.summaryCard}>
+          <Text style={styles.summaryLabel}>Total paid</Text>
+          <Text style={styles.summaryValue}>{formatMoney(totalPaid)}</Text>
+          <View style={styles.divider} />
           <View style={styles.summaryRow}>
-            <Typography variant="body" color={COLORS.zinc400}>Total Cards</Typography>
-            <Typography variant="body" weight="700" color={COLORS.white}>{cards.length}</Typography>
+            <Text style={styles.rowLabel}>Cards</Text>
+            <Text style={styles.rowValue}>{cards.length}</Text>
           </View>
           <View style={styles.summaryRow}>
-            <Typography variant="body" color={COLORS.zinc400}>Total Paid</Typography>
-            <Typography variant="body" weight="700" color={COLORS.white}>${totalPaid.toFixed(2)}</Typography>
-          </View>
-          <View style={[styles.summaryRow, { borderBottomWidth: 0, marginBottom: 0 }]}>
-            <Typography variant="body" color={COLORS.zinc400}>Total Ask Price</Typography>
-            <Typography variant="body" weight="700" color={COLORS.success}>${totalAsk.toFixed(2)}</Typography>
+            <Text style={styles.rowLabel}>Total target price</Text>
+            <Text style={styles.rowValue}>{formatMoney(totalAsk)}</Text>
           </View>
         </View>
 
-        <Typography variant="label" color={COLORS.zinc500} style={{ marginVertical: SPACING.md }}>CARD LIST</Typography>
+        <SectionLabel>Cards</SectionLabel>
 
-        {cards.map((card: any) => {
-          const p = pricing[card.id];
-          return (
-            <View key={card.id} style={styles.cardRow}>
-              <View style={{ flex: 1 }}>
-                <Typography variant="body" weight="700" color={COLORS.white}>
-                  {card.year} {card.set_name} {card.player_name}
-                </Typography>
-                <Typography variant="caption" color={COLORS.zinc400}>
-                  {card.variation || "Base"} {card.gradeKey !== "RAW" ? `• ${String(card.gradeKey).replace(/_/g, " ")}` : ""}
-                </Typography>
-              </View>
-              <View style={{ alignItems: "flex-end" }}>
-                <Typography variant="caption" color={COLORS.zinc400}>Paid: ${p?.paidPrice || "0"}</Typography>
-                <Typography variant="body" weight="700" color={COLORS.success}>Ask: ${p?.askPrice || "0"}</Typography>
-              </View>
-            </View>
-          );
-        })}
+        <View style={styles.listCard}>
+          {cards.map((card: any, index: number) => {
+            const p = pricing[card.id];
+            const name = card.player_name || "Unknown player";
+            const meta = [[card.year, card.set_name].filter(Boolean).join(" "), card.variation || "Base"]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <FadeInView
+                key={card.id}
+                index={index}
+                style={[styles.cardRow, index < cards.length - 1 && styles.rowBorder]}
+              >
+                <CardThumb uri={batchCardPhoto(card)} width={36} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardName} numberOfLines={1}>{name}</Text>
+                  <Text style={styles.cardMeta} numberOfLines={1}>{meta}</Text>
+                  <View style={{ marginTop: 4 }}>
+                    <GradeBadge grade={batchGradeLabel(card)} />
+                  </View>
+                </View>
+                <View style={{ alignItems: "flex-end" }}>
+                  <Text style={styles.paidValue}>{formatMoney(p?.paidPrice || "0")}</Text>
+                  <Text style={styles.askValue}>Target {formatMoney(p?.askPrice || "0")}</Text>
+                </View>
+              </FadeInView>
+            );
+          })}
+        </View>
       </ScrollView>
 
-      <View style={styles.footer}>
-        <Button 
-          label={isSubmitting ? "Adding to Inventory..." : "Confirm & Add"} 
-          variant="primary" 
+      <BuyFooter>
+        <Button
+          label={`Add ${cards.length} ${cardWord} to inventory`}
+          variant="buy"
           onPress={handleConfirm}
-          disabled={isSubmitting}
+          loading={isSubmitting}
         />
-      </View>
+      </BuyFooter>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: SPACING.md },
-  iconBtn: { width: 40, height: 40, justifyContent: "center", alignItems: "center" },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  intro: { ...TYPE.subhead, color: COLORS.textSecondary, marginBottom: 16 },
   summaryCard: {
-    backgroundColor: COLORS.zinc800,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,
-    padding: SPACING.lg,
+    padding: 20,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  summaryRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-    paddingBottom: SPACING.sm,
-    marginBottom: SPACING.sm,
+  summaryLabel: { ...TYPE.overline, color: COLORS.textMuted },
+  summaryValue: { ...TYPE.title1, ...TYPE.tabular, color: COLORS.text, marginTop: 4 },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: COLORS.border, marginVertical: 16 },
+  summaryRow: { flexDirection: "row", justifyContent: "space-between", marginBottom: 8 },
+  rowLabel: { ...TYPE.subhead, color: COLORS.textSecondary },
+  rowValue: { ...TYPE.subhead, ...TYPE.tabular, fontWeight: "600", color: COLORS.text },
+  listCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: "hidden",
   },
   cardRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: SPACING.md,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    gap: 12,
+    padding: 12,
   },
-  footer: {
-    padding: SPACING.md,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-    backgroundColor: COLORS.background,
-  }
+  rowBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.border },
+  cardName: { ...TYPE.subhead, fontWeight: "600", color: COLORS.text },
+  cardMeta: { ...TYPE.caption, color: COLORS.textSecondary, marginTop: 2 },
+  paidValue: { ...TYPE.subhead, ...TYPE.tabular, fontWeight: "600", color: COLORS.text },
+  askValue: { ...TYPE.caption, ...TYPE.tabular, color: COLORS.textMuted, marginTop: 2 },
 });
