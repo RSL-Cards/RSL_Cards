@@ -1,6 +1,6 @@
 # Build from monorepo root:
 #   docker build -f backend/Dockerfile -t rsl-backend .
-FROM oven/bun:latest
+FROM oven/bun:1.4.3
 WORKDIR /app
 ENV NODE_ENV=production
 RUN groupadd -r appgroup && useradd -r -g appgroup appuser \
