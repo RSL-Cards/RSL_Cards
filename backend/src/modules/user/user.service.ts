@@ -38,6 +38,14 @@ export class UserService {
     return this.repository.getUsersMeConnectedPlatforms(userId);
   }
 
+  getEbayConnectUrl(userId: string, returnUrl: string): string {
+    return this.ebayOauthService.createConnectUrl(userId, returnUrl);
+  }
+
+  verifyEbayConnectState(state: string | undefined) {
+    return this.ebayOauthService.verifyConnectState(state);
+  }
+
   async postUsersMeConnectedPlatforms(userId: string, body: any) {
     const { platform, code } = body;
 
