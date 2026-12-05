@@ -1,0 +1,34 @@
+RSL Cards es la plataforma con IA para inventario, catálogo y ventas, creada para dealers, coleccionistas y aficionados de tarjetas deportivas.
+
+YA SEA EN UNA CARD SHOW, EN TU TIENDA O ADMINISTRANDO TU PORTAFOLIO DESDE CASA, RSL CARDS ES EL SISTEMA TODO EN UNO PARA TU NEGOCIO DE TARJETAS.
+
+ESCANEO Y RECONOCIMIENTO DE TARJETAS CON IA
+- Identifica al instante tarjetas raw y graduadas (PSA, BGS, SGC, CGC y más) con visión artificial.
+- Escáner de código de barras de slabs para verificar número de serie y calificación.
+- Detección instantánea de jugador, set, año, número de tarjeta y paralelo.
+
+INVENTARIO EN TIEMPO REAL
+- Organiza tu colección con costo, valor de mercado, fecha de compra y ubicación.
+- Filtra y busca por deporte, empresa de calificación, condición, grado, jugador o rookie.
+- Carga masiva de fotos e importación de inventario.
+
+PRECIOS Y COMPS DE MERCADO
+- Comps de ventas recientes en los principales marketplaces.
+- Sigue tendencias de precio y el valor diario de tu portafolio.
+- Decide en segundos qué comprar, vender o intercambiar.
+
+PUBLICA EN VARIOS MARKETPLACES
+- Crea y publica anuncios en eBay y otros marketplaces de tarjetas.
+- El inventario se actualiza automáticamente cuando vendes, para evitar ventas dobles.
+
+REGISTRO DE COMPRAS, VENTAS E INTERCAMBIOS
+- Punto de venta rápido para card shows y mostradores.
+- Historial de compradores y vendedores, notas de clientes y métodos de pago.
+- Calcula la ganancia de cada transacción y actualiza tu inventario automáticamente.
+
+REPORTES Y FINANZAS
+- Panel con ingresos, márgenes, costo y retorno de inversión en tiempo real.
+- Registra gastos de mesa en card shows, envíos, calificación y materiales.
+- Exporta reportes contables y fiscales en PDF o CSV.
+
+Hecho por coleccionistas para dealers de tarjetas. ¡Lleva tu negocio de tarjetas deportivas al siguiente nivel con RSL Cards!
