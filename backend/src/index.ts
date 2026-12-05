@@ -3,6 +3,7 @@ import { cors } from "@elysiajs/cors";
 import { swagger } from "@elysiajs/swagger";
 import { env } from "./config/index.js";
 import { logger } from "./lib/logger.js";
+import { bodyForLog } from "./lib/redact.js";
 import { testDbConnection, runMigrations } from "./db/index.js";
 import { redisAdapter } from "./adapters/redis.adapter.js";
 import { bullMqAdapter } from "./adapters/bullmq.adapter.js";
@@ -97,20 +98,18 @@ const app = new Elysia()
     if (!urlPath.startsWith("/health") && !urlPath.startsWith("/metrics")) {
       const userId = ctx.request.headers.get("x-user-id") || "guest";
       
+      // Bodies are logged only after secrets (passwords, codes, tokens) are
+      // masked, and never for auth routes. See src/lib/redact.ts.
       let reqStr = "";
       if (ctx.request.method !== "GET" && ctx.body) {
-        try {
-          const b = JSON.stringify(ctx.body);
-          reqStr = b.length > 300 ? ` | Req: ${b.substring(0, 300)}...` : ` | Req: ${b}`;
-        } catch (e) {}
+        const b = bodyForLog(urlPath, ctx.body);
+        if (b) reqStr = ` | Req: ${b}`;
       }
-      
+
       let resStr = "";
       if (ctx.response) {
-        try {
-          const r = JSON.stringify(ctx.response);
-          resStr = r.length > 300 ? ` | Res: ${r.substring(0, 300)}...` : ` | Res: ${r}`;
-        } catch (e) {}
+        const r = bodyForLog(urlPath, ctx.response);
+        if (r) resStr = ` | Res: ${r}`;
       }
 
       logger.info(`[TRACE ${traceId}] ◄── END ${ctx.request.method} ${urlPath} - ${status} (${duration}ms) | User: ${userId}${reqStr}${resStr}`);
