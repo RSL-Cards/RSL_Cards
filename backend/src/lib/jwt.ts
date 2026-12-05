@@ -40,10 +40,15 @@ async function getKeyMaterial(env: Env, isSign: boolean): Promise<KeyMaterial> {
     return { key: await importPKCS8(publicOrPrivate, "RS256"), algorithm: "RS256" };
   }
 
-  const secret =
-    env.JWT_PRIVATE_KEY && !env.JWT_PRIVATE_KEY.includes("PLACEHOLDER")
-      ? env.JWT_PRIVATE_KEY
-      : "development_secret_key";
+  const hasRealSecret = Boolean(env.JWT_PRIVATE_KEY) && !env.JWT_PRIVATE_KEY.includes("PLACEHOLDER");
+
+  // A missing or placeholder key in production would mean signing tokens with
+  // a secret that is written in this repository, so refuse instead.
+  if (!hasRealSecret && env.NODE_ENV === "production") {
+    throw new Error("JWT_PRIVATE_KEY is not configured");
+  }
+
+  const secret = hasRealSecret ? env.JWT_PRIVATE_KEY : "development_secret_key";
 
   return { key: textEncoder.encode(secret), algorithm: "HS256" };
 }
@@ -71,27 +76,11 @@ export async function generateTokens(payload: TokenPayload, env: Env): Promise<A
 export async function verifyToken(token: string, env: Env): Promise<JWTPayload> {
   const { key: primaryKey, algorithm } = await getKeyMaterial(env, false);
 
-  try {
-    const { payload } = await jwtVerify(token, primaryKey, {
-      algorithms: [algorithm],
-    });
-    return payload;
-  } catch (err) {
-    const fallbackSecrets = [
-      "development_secret_key",
-      "PLACEHOLDER_RSA_PRIVATE_KEY_CHANGE_IN_AWS_SSM",
-      "PLACEHOLDER_RSA_PUBLIC_KEY_CHANGE_IN_AWS_SSM",
-    ];
-    for (const secret of fallbackSecrets) {
-      try {
-        const { payload } = await jwtVerify(token, textEncoder.encode(secret), {
-          algorithms: ["HS256"],
-        });
-        return payload;
-      } catch {
-        // try next fallback
-      }
-    }
-    throw err;
-  }
+  // Only the configured key is accepted. There is deliberately no fallback to
+  // well-known secrets: those are public in this repository, so accepting them
+  // would let anyone sign a token for any user or role.
+  const { payload } = await jwtVerify(token, primaryKey, {
+    algorithms: [algorithm],
+  });
+  return payload;
 }
