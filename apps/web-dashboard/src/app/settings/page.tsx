@@ -17,7 +17,6 @@ import {
   requestedPlatforms,
 } from '@/components/settings/settingsUtils'
 import { useSettingsStore } from '@/stores/settingStore'
-import { settingsService } from '@/services/settingServices'
 import Shell from '@/components/layout/Shell'
 import { useDashboardInventoryCounts } from '@/hooks/dashboard/useDashboard'
 import {
@@ -158,16 +157,23 @@ export default function SettingsPage() {
 
   const [showEbayModal, setShowEbayModal] = useState(false)
 
-  const handleEbayOAuth = async () => {
-    try {
-      // The backend builds the eBay link with a signed state for this user.
-      const authUrl = await settingsService.getEbayConnectUrl(window.location.origin + '/settings')
-      window.location.href = authUrl
-    } catch (error) {
-      console.error(error)
-      setSaveMessage("Couldn't start the eBay connection. Try again.")
+  const handleEbayOAuth = () => {
+    const EBAY_AUTH_URL = process.env.NEXT_PUBLIC_EBAY_AUTH_URL || 'https://auth.ebay.com/oauth2/authorize'
+    const EBAY_CLIENT_ID = process.env.NEXT_PUBLIC_EBAY_CLIENT_ID
+    const EBAY_RU_NAME = process.env.NEXT_PUBLIC_EBAY_RU_NAME
+
+    if (!EBAY_CLIENT_ID || !EBAY_RU_NAME) {
+      setSaveMessage('eBay environment variables not configured.')
       window.setTimeout(() => setSaveMessage(''), 2500)
+      return
     }
+
+    const returnUrl = window.location.origin + '/settings'
+    const stateStr = profile?.id ? `${profile.id}___${returnUrl}` : ''
+    const scope = encodeURIComponent('https://api.ebay.com/oauth/api_scope/sell.inventory https://api.ebay.com/oauth/api_scope/sell.account')
+    const authUrl = `${EBAY_AUTH_URL}?client_id=${EBAY_CLIENT_ID}&response_type=code&redirect_uri=${EBAY_RU_NAME}&scope=${scope}&state=${encodeURIComponent(stateStr)}`
+
+    window.location.href = authUrl
   }
 
   const handleConnectPlatform = (platform: string) => {

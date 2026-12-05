@@ -9,7 +9,7 @@ SELECT
   (SELECT COUNT(*)::int FROM "users" WHERE "role" = 'dealer') AS total_dealers,
   (SELECT COUNT(*)::int FROM "users" WHERE "role" = 'consumer') AS total_consumers,
   (SELECT COUNT(*)::int FROM "users" WHERE "role" = 'admin') AS total_admins,
-  (SELECT COUNT(*)::int FROM "users" WHERE "role"::text = 'super-admin') AS total_super_admins,
+  (SELECT COUNT(*)::int FROM "users" WHERE "role" = 'super-admin') AS total_super_admins,
   (SELECT COALESCE(SUM("quantity"), 0)::int FROM "inventory") AS total_inventory_cards,
   (SELECT COUNT(DISTINCT "card_id")::int FROM "inventory") AS total_unique_cards,
   (SELECT COUNT(DISTINCT "variant_id")::int FROM "inventory") AS total_card_variants,

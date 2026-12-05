@@ -1,4 +1,3 @@
-import { maskToken } from "../../lib/redact.js";
 import { db } from "../../db/index.js";
 import { userPushTokens, notifications } from "@rsl/shared-db";
 import { eq, and, desc, count } from "drizzle-orm";
@@ -105,16 +104,16 @@ export class NotificationRepository {
             });
             const result = await response.json() as any;
             if (result.errors) {
-              logger.error(`[NOTIF] Expo push failed for token ${maskToken(t.token)}: ${JSON.stringify(result.errors)}`);
+              logger.error(`[NOTIF] Expo push failed for token ${t.token}: ${JSON.stringify(result.errors)}`);
             } else {
-              logger.info(`[NOTIF] Sent Expo push to ${maskToken(t.token)} successfully`);
+              logger.info(`[NOTIF] Sent Expo push to ${t.token} successfully`);
             }
           } catch (e: any) {
             logger.error(`[NOTIF] Failed to send Expo push: ${e.message}`);
           }
         } else {
           // Web FCM / Browser Push placeholder
-          logger.info(`[NOTIF] Sending Web push to token ${maskToken(t.token)} (FCM Web placeholder)`);
+          logger.info(`[NOTIF] Sending Web push to token ${t.token} (FCM Web placeholder)`);
         }
       }
 
