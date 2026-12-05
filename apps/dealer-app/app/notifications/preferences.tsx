@@ -8,6 +8,8 @@ import {
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
+  Linking,
+  AppState,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,6 +20,8 @@ import { COLORS, SPACING, RADIUS, TYPE, ICON_SIZE } from "../../src/constants/th
 import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
 import { SectionLabel } from "../../src/components/ui/SectionLabel";
 import { Skeleton } from "../../src/components/ui/Skeleton";
+import { Button } from "../../src/components/ui/Button";
+import { notificationService } from "../../src/services/notificationService";
 
 interface ChannelPrefs {
   push: boolean;
@@ -132,6 +136,29 @@ export default function NotificationPreferencesScreen() {
 
   const [prefs, setPrefs] = useState<NotificationPreferences>(DEFAULT_PREFS);
 
+  // Whether this phone lets RSL Cards show notifications at all. Re-checked when
+  // the app comes back from the system settings screen.
+  const [permission, setPermission] = useState<{ granted: boolean; canAskAgain: boolean } | null>(null);
+  const [isTurningOn, setIsTurningOn] = useState(false);
+  useEffect(() => {
+    const check = () => notificationService.getNotificationPermission().then(setPermission);
+    check();
+    const sub = AppState.addEventListener("change", (state) => state === "active" && check());
+    return () => sub.remove();
+  }, []);
+
+  const turnOnNotifications = async () => {
+    if (permission && !permission.canAskAgain) {
+      // The system won't show the prompt again; only the phone's settings can change it.
+      Linking.openSettings();
+      return;
+    }
+    setIsTurningOn(true);
+    await notificationService.registerForPushNotificationsAsync({ prompt: true });
+    setPermission(await notificationService.getNotificationPermission());
+    setIsTurningOn(false);
+  };
+
   useEffect(() => {
     if (serverPrefs) setPrefs(serverPrefs);
   }, [serverPrefs]);
@@ -220,6 +247,27 @@ export default function NotificationPreferencesScreen() {
           Choose how you hear about each thing. Changes save as soon as you flip a switch.
         </Text>
 
+        {permission && !permission.granted && (
+          <View style={styles.permissionCard} accessibilityRole="summary">
+            <View style={styles.permissionIcon}>
+              <Ionicons name="notifications-off-outline" size={ICON_SIZE.md} color={COLORS.warning} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.permissionTitle}>Notifications are off</Text>
+              <Text style={styles.permissionBody}>
+                Turn them on to hear about sales, price jumps and open shows on this phone.
+              </Text>
+              <Button
+                label={permission.canAskAgain ? "Turn on notifications" : "Open phone settings"}
+                size="sm"
+                loading={isTurningOn}
+                onPress={turnOnNotifications}
+                style={{ marginTop: 12, alignSelf: "flex-start" }}
+              />
+            </View>
+          </View>
+        )}
+
         {SECTIONS.map((section) => (
           <View key={section.title}>
             <SectionLabel>{section.title}</SectionLabel>
@@ -305,6 +353,26 @@ const styles = StyleSheet.create({
   },
   // Bottom space keeps the footer clear of the floating "Ask RSL" button.
   scrollContent: { paddingHorizontal: 20, paddingBottom: 160 },
+  permissionCard: {
+    flexDirection: "row",
+    gap: 12,
+    padding: 16,
+    marginTop: 16,
+    borderRadius: RADIUS.lg,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: "rgba(251,191,36,0.35)",
+  },
+  permissionIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(251,191,36,0.12)",
+  },
+  permissionTitle: { ...TYPE.headline, color: COLORS.text },
+  permissionBody: { ...TYPE.footnote, color: COLORS.textSecondary, marginTop: 2 },
   savingSlot: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   intro: { ...TYPE.subhead, color: COLORS.textSecondary, marginTop: SPACING.sm },
   card: {
