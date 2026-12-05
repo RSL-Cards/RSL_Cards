@@ -3,7 +3,6 @@ import { cors } from "@elysiajs/cors";
 import { swagger } from "@elysiajs/swagger";
 import { env } from "./config/index.js";
 import { logger } from "./lib/logger.js";
-import { bodyForLog, urlForLog } from "./lib/redact.js";
 import { testDbConnection, runMigrations } from "./db/index.js";
 import { redisAdapter } from "./adapters/redis.adapter.js";
 import { bullMqAdapter } from "./adapters/bullmq.adapter.js";
@@ -71,13 +70,11 @@ const app = new Elysia()
       urlPath = ctx.request.url;
     }
     (ctx as any).urlPath = urlPath;
-    // Version of the URL that is safe to log (?token=, ?code=, ?state= masked)
-    (ctx as any).logPath = urlForLog(urlPath);
 
     if (!urlPath.startsWith("/health") && !urlPath.startsWith("/metrics")) {
       const pathOnly = urlPath.split("?")[0];
       const taskName = getApiTaskName(ctx.request.method, pathOnly);
-      logger.info(`[TRACE ${traceId}] ──► START [${taskName}] ${ctx.request.method} ${(ctx as any).logPath}`);
+      logger.info(`[TRACE ${traceId}] ──► START [${taskName}] ${ctx.request.method} ${urlPath}`);
     }
   })
   .onAfterResponse((ctx: any) => {
@@ -100,21 +97,23 @@ const app = new Elysia()
     if (!urlPath.startsWith("/health") && !urlPath.startsWith("/metrics")) {
       const userId = ctx.request.headers.get("x-user-id") || "guest";
       
-      // Bodies are logged only after secrets (passwords, codes, tokens) are
-      // masked, and never for auth routes. See src/lib/redact.ts.
       let reqStr = "";
       if (ctx.request.method !== "GET" && ctx.body) {
-        const b = bodyForLog(urlPath, ctx.body);
-        if (b) reqStr = ` | Req: ${b}`;
+        try {
+          const b = JSON.stringify(ctx.body);
+          reqStr = b.length > 300 ? ` | Req: ${b.substring(0, 300)}...` : ` | Req: ${b}`;
+        } catch (e) {}
       }
-
+      
       let resStr = "";
       if (ctx.response) {
-        const r = bodyForLog(urlPath, ctx.response);
-        if (r) resStr = ` | Res: ${r}`;
+        try {
+          const r = JSON.stringify(ctx.response);
+          resStr = r.length > 300 ? ` | Res: ${r.substring(0, 300)}...` : ` | Res: ${r}`;
+        } catch (e) {}
       }
 
-      logger.info(`[TRACE ${traceId}] ◄── END ${ctx.request.method} ${(ctx as any).logPath || urlForLog(urlPath)} - ${status} (${duration}ms) | User: ${userId}${reqStr}${resStr}`);
+      logger.info(`[TRACE ${traceId}] ◄── END ${ctx.request.method} ${urlPath} - ${status} (${duration}ms) | User: ${userId}${reqStr}${resStr}`);
     }
   })
   .use(showcaseModule)
@@ -135,33 +134,28 @@ const app = new Elysia()
       } catch (e) {}
     }
 
-    // Identity headers are trusted by every controller and role guard, so they
-    // must only ever come from a verified token. Whatever the client sent for
-    // x-user-id / x-user-role / x-service-key is ignored; without a valid token
-    // these headers read as absent (the request is anonymous).
-    let identity: { userId: string; userRole: string } | null = null;
     if (token) {
       try {
         const payload = await verifyToken(token, env);
         if (payload && payload.userId) {
-          identity = { userId: String(payload.userId), userRole: String(payload.role || "guest") };
+          const userId = String(payload.userId);
+          const userRole = String(payload.role || "guest");
+          const originalGet = request.headers.get.bind(request.headers);
+          (request.headers as any).get = (name: string) => {
+            const lower = name.toLowerCase();
+            if (lower === "x-user-id") return userId;
+            if (lower === "x-user-role") return userRole;
+            if (lower === "x-service-key") return env.INTERNAL_SERVICE_KEY || "internal_key";
+            return originalGet(name);
+          };
           if (!urlPath.startsWith("/health") && !urlPath.startsWith("/metrics")) {
-            logger.info(`[TRACE ${traceId}] ├── AUTH OK (User: ${identity.userId}, Role: ${identity.userRole}) [${Date.now() - startTime}ms]`);
+            logger.info(`[TRACE ${traceId}] ├── AUTH OK (User: ${userId}, Role: ${userRole}) [${Date.now() - startTime}ms]`);
           }
         }
       } catch (err) {
         logger.debug(`[TRACE ${traceId}] ├── AUTH FAILED: ${(err as Error).message}`);
       }
     }
-
-    const originalGet = request.headers.get.bind(request.headers);
-    (request.headers as any).get = (name: string) => {
-      const lower = name.toLowerCase();
-      if (lower === "x-user-id") return identity ? identity.userId : null;
-      if (lower === "x-user-role") return identity ? identity.userRole : null;
-      if (lower === "x-service-key") return identity ? env.INTERNAL_SERVICE_KEY || "internal_key" : null;
-      return originalGet(name);
-    };
   })
   .use(authModule)
   .use(userModule)

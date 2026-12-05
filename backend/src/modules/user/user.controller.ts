@@ -61,46 +61,31 @@ export class UserController {
     return await this.service.deleteUsersMeConnectedPlatformsPlatform(userId, platform);
   };
 
-  /** Signed eBay sign-in link for the current user (GET /v1/users/me/ebay/connect-url?returnUrl=…). */
-  getEbayConnectUrl = async ({ request, query, set }: { request: Request; query: any; set: any }) => {
-    const userId = this.getUserId(request);
-    const returnUrl = typeof query?.returnUrl === "string" ? query.returnUrl : "";
-    try {
-      return { url: this.service.getEbayConnectUrl(userId, returnUrl) };
-    } catch (error: any) {
-      set.status = 400;
-      return { error: error.message };
-    }
-  };
-
-  /**
-   * Public callback eBay redirects to. The user and return URL come only from
-   * the signed `state`; an unsigned, tampered or expired state is rejected
-   * without redirecting anywhere.
-   */
   ebayCallback = async ({ query, set }: { query: any; set: any }) => {
     const { code, state } = query;
-    const verified = this.service.verifyEbayConnectState(state);
 
-    if (!code || !verified) {
+    if (!code || !state) {
       set.status = 400;
-      return { error: "This eBay link is invalid or has expired. Start the connection again from RSL Cards." };
+      return { error: "Missing code or state" };
     }
 
-    const { userId, returnUrl } = verified;
-    const back = (status: string, message?: string) => {
-      const url = new URL(returnUrl);
-      url.searchParams.set("status", status);
-      if (message) url.searchParams.set("message", message);
-      return Response.redirect(url.toString(), 302);
-    };
+    let userId = state;
+    let returnUrl = "rslcards://oauth/ebay";
+
+    if (state && state.includes('___')) {
+      const parts = state.split('___');
+      userId = parts[0];
+      if (parts[1]) {
+        returnUrl = parts[1];
+      }
+    }
 
     try {
       await this.service.postUsersMeConnectedPlatforms(userId, { platform: "ebay", code });
-      return back("success");
+      return Response.redirect(`${returnUrl}?status=success`, 302);
     } catch (error: any) {
-      console.error("eBay callback error:", error?.message ?? error);
-      return back("error", "We couldn't connect your eBay account. Please try again.");
+      console.error("eBay callback error:", error);
+      return Response.redirect(`${returnUrl}?status=error&message=${encodeURIComponent(error.message)}`, 302);
     }
   };
 

@@ -141,17 +141,6 @@ class SettingsService {
     return this.handleResponse(apiClient.get(ENDPOINTS.users.connectedPlatforms))
   }
 
-  /**
-   * eBay sign-in link with a signed state, issued by the backend for the
-   * signed-in user. `returnUrl` must be an RSL Cards page.
-   */
-  async getEbayConnectUrl(returnUrl: string): Promise<string> {
-    const data = await this.handleResponse<{ url: string }>(
-      apiClient.get(ENDPOINTS.users.ebayConnectUrl, { params: { returnUrl } })
-    )
-    return data.url
-  }
-
   async connectPlatform(payload: {
     platform: string
     code?: string

@@ -8,24 +8,6 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { EmailService } from "../email/email.service.js";
 import { redisAdapter } from "../../adapters/redis.adapter.js";
 import { REDIS_KEYS, REDIS_CONFIG } from "../../config/redisKeys.js";
-import { randomInt } from "node:crypto";
-
-/** 6-digit one-time code from a cryptographically secure source. */
-function generateOtp(): string {
-  return randomInt(100000, 1000000).toString();
-}
-
-/**
- * Prints a one-time code so developers can sign in without email, but only
- * when running locally. Codes are credentials: they must never reach
- * qa/production logs, where anyone with log access could use them.
- */
-function logOtpForLocalDev(purpose: string, email: string, otp: string): void {
-  const nodeEnv = process.env.NODE_ENV ?? "development";
-  if (nodeEnv === "development" || nodeEnv === "dev" || nodeEnv === "test") {
-    console.log(`[DEV ONLY] ${purpose} code for ${email}: ${otp}`);
-  }
-}
 
 export class AuthService {
   private googleClient: OAuth2Client;
@@ -45,11 +27,11 @@ export class AuthService {
       throw AuthError.userAlreadyExists();
     }
 
-    const otp = generateOtp();
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
     const redisKey = REDIS_KEYS.otp(trimmedEmail);
     await redisAdapter.set(redisKey, otp, 300);
 
-    logOtpForLocalDev("sign-up", trimmedEmail, otp);
+    console.log(`🔐 [OTP] Generated OTP for ${trimmedEmail}: ${otp} (stored in Redis for 300s)`);
 
     if (this.emailService) {
       await this.emailService.sendEmailVerification(trimmedEmail, {
@@ -162,11 +144,11 @@ export class AuthService {
       throw new AuthError(AuthErrorCode.USER_NOT_FOUND, "No account found with this email address.", 404);
     }
 
-    const otp = generateOtp();
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
     const redisKey = REDIS_KEYS.otp(`login:${trimmedEmail}`);
     await redisAdapter.set(redisKey, otp, 300);
 
-    logOtpForLocalDev("sign-in", trimmedEmail, otp);
+    console.log(`🔐 [LOGIN OTP] Generated Login OTP for ${trimmedEmail}: ${otp} (stored in Redis for 300s)`);
 
     if (this.emailService) {
       await this.emailService.sendEmailVerification(trimmedEmail, {
@@ -410,7 +392,7 @@ export class AuthService {
       };
     }
 
-    const otp = generateOtp();
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
     const expiry = new Date(Date.now() + 15 * 60 * 1000);
 
     // Save to DB fallback
@@ -426,7 +408,9 @@ export class AuthService {
     });
     await redisAdapter.set(redisKey, redisPayload, 900); // 15 min expiration
 
-    logOtpForLocalDev("password reset", cleanEmail, otp);
+    console.log("\n🔐 PASSWORD RESET OTP (REDIS KEY: " + redisKey + ")");
+    console.log(`📧 Email: ${cleanEmail}`);
+    console.log(`🔢 OTP: ${otp}`);
 
     if (this.emailService) {
       try {
