@@ -41,6 +41,7 @@ export const ENDPOINTS = {
     connectedPlatforms: "/v1/users/me/connected-platforms",
     customers: '/v1/users/me/customers',
     ebayCallback: '/v1/users/ebay/callback',
+    ebayConnectUrl: '/v1/users/me/ebay/connect-url',
     notificationPreferences: "/v1/users/me/notification-preferences",
   },
   webDashboard: {

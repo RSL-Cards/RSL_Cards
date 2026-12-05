@@ -1,4 +1,11 @@
 import type { Env } from "../../config/index.js";
+import { createEbayState, isAllowedEbayReturnUrl, verifyEbayState, type EbayStatePayload } from "./ebay.oauth.state.js";
+
+/** Permissions requested from eBay: manage inventory and read account policies. */
+const EBAY_SCOPES = [
+  "https://api.ebay.com/oauth/api_scope/sell.inventory",
+  "https://api.ebay.com/oauth/api_scope/sell.account",
+];
 
 interface EbayTokenResponse {
   access_token: string;
@@ -19,13 +26,42 @@ export class EbayOauthService {
       tokenUrl: isProd ? this.env.EBAY_PROD_TOKEN_URL : this.env.EBAY_SANDBOX_TOKEN_URL,
       ruName: isProd ? this.env.EBAY_PROD_RU_NAME : this.env.EBAY_SANDBOX_RU_NAME,
       apiUrl: isProd ? this.env.EBAY_PROD_API_URL : this.env.EBAY_SANDBOX_API_URL,
+      authUrl: isProd ? this.env.EBAY_PROD_AUTH_URL : this.env.EBAY_SANDBOX_AUTH_URL,
     };
+  }
+
+  /**
+   * The eBay sign-in link for a signed-in user. The `state` is signed, so the
+   * public callback can trust which user it belongs to and where to return.
+   * Throws when the return URL isn't one of ours or eBay isn't configured.
+   */
+  createConnectUrl(userId: string, returnUrl: string): string {
+    if (!isAllowedEbayReturnUrl(returnUrl, this.env.NODE_ENV)) {
+      throw new Error("Unsupported return URL for eBay connect");
+    }
+    const { clientId, ruName, authUrl } = this.config;
+    if (!clientId || !ruName || !authUrl) {
+      throw new Error("eBay connect is not configured on the server");
+    }
+    const state = createEbayState({ userId, returnUrl }, this.env.INTERNAL_SERVICE_KEY);
+    const params = new URLSearchParams({
+      client_id: clientId,
+      response_type: "code",
+      redirect_uri: ruName,
+      scope: EBAY_SCOPES.join(" "),
+      state,
+    });
+    return `${authUrl}?${params.toString()}`;
+  }
+
+  /** Validates the `state` eBay sends back; null if forged, tampered with or expired. */
+  verifyConnectState(state: string | undefined): EbayStatePayload | null {
+    return verifyEbayState(state, this.env.INTERNAL_SERVICE_KEY);
   }
 
   async exchangeCodeForTokens(code: string): Promise<EbayTokenResponse> {
     const { clientId, clientSecret, tokenUrl, ruName } = this.config;
     
-    console.log("Token Exchange debug:", { clientId, ruName, tokenUrl, EBAY_ENV: this.env.EBAY_ENV });
     
     const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
 
