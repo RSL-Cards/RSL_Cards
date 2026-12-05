@@ -39,3 +39,6 @@ docs/AWS_DEPLOYMENT.md
 cdk.out
 infra/**/*.js
 infra/**/*.d.ts
+
+# Private keys / certificates
+*.pem
