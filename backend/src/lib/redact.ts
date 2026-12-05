@@ -62,3 +62,17 @@ export function maskToken(token?: string | null): string {
   if (!token) return "(none)";
   return token.length <= 8 ? REDACTED : `…${token.slice(-6)}`;
 }
+
+/** Query parameters whose values are credentials (SSE ?token=, OAuth ?code= and ?state=). */
+const SENSITIVE_QUERY = /^(token|access_token|code|state|otp|password|key)$/i;
+
+/** The request path with credential query values masked, for logging. */
+export function urlForLog(pathWithQuery: string): string {
+  const q = pathWithQuery.indexOf("?");
+  if (q === -1) return pathWithQuery;
+  const params = new URLSearchParams(pathWithQuery.slice(q + 1));
+  for (const key of Array.from(params.keys())) {
+    if (SENSITIVE_QUERY.test(key)) params.set(key, REDACTED);
+  }
+  return `${pathWithQuery.slice(0, q)}?${params.toString()}`;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { bodyForLog, isBodyLogBlocked, maskToken, redactSecrets, REDACTED } from "./redact.js";
+import { bodyForLog, isBodyLogBlocked, maskToken, redactSecrets, REDACTED, urlForLog } from "./redact.js";
 
 describe("redactSecrets", () => {
   it("masks credential fields at any depth and keeps the rest", () => {
@@ -50,5 +50,15 @@ describe("maskToken", () => {
     expect(maskToken("ExponentPushToken[abcdefghij123456]")).toBe("…23456]");
     expect(maskToken("short")).toBe(REDACTED);
     expect(maskToken(undefined)).toBe("(none)");
+  });
+});
+
+describe("urlForLog", () => {
+  it("masks credential query values and keeps the rest", () => {
+    const logged = urlForLog("/v1/notifications/stream?token=eyJabc.def&since=10");
+    expect(logged).not.toContain("eyJabc");
+    expect(logged).toContain("since=10");
+    expect(urlForLog("/v1/users/ebay/callback?code=v%5E1.1&state=abc")).not.toMatch(/v%5E1|abc/);
+    expect(urlForLog("/v1/inventory")).toBe("/v1/inventory");
   });
 });
