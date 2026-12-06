@@ -9,8 +9,27 @@ import { SoldCompsService } from "../listing/sold-comps.service.js";
 import { MyslabsService } from "../listing/myslabs.service.js";
 import { vertexAiClient } from "../../lib/vertex-ai.client.js";
 import { CARD_SCAN_PROMPT } from "../../config/prompts.js";
+import { BadRequestError } from "../../errors/index.js";
+import { fetchPsaCert, parseCertNumber, psaCertToCard } from "./psa-cert.js";
 
 
+
+const norm = (s: string | null | undefined) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const generateCardId = (c: {
+  player_name: string;
+  year: number;
+  set_name: string;
+  variation?: string;
+  card_number?: string;
+}) =>
+  [
+    norm(c.player_name),
+    c.year,
+    norm(c.set_name),
+    norm(c.card_number || ""),
+  ]
+    .join("_")
+    .slice(0, 255);
 
 export class AiNarrativeService {
   constructor(private readonly repository: AiNarrativeRepository) { }
@@ -69,23 +88,6 @@ export class AiNarrativeService {
       throw new Error("Vertex AI Project ID not configured");
     }
 
-    // Helpers
-    const norm = (s: string | null | undefined) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const generateCardId = (c: {
-      player_name: string;
-      year: number;
-      set_name: string;
-      variation?: string;
-      card_number?: string;
-    }) =>
-      [
-        norm(c.player_name),
-        c.year,
-        norm(c.set_name),
-        norm(c.card_number || ""),
-      ]
-        .join("_")
-        .slice(0, 255);
     const generateImageHash = (b: string) =>
       createHash("sha256").update(b).digest("hex").slice(0, 64);
 
@@ -217,15 +219,52 @@ export class AiNarrativeService {
       throw new Error(`Card scan failed: ${lastError?.message || "Unknown error"}`);
     }
 
+    const { cardId, variantId, rslCardId } = await this.persistScannedCard(geminiCard, imageHash);
+
+    return {
+      card: geminiCard,
+      cardId,
+      variantId,
+      rslCardId: variantId ? rslCardId : null,
+      fromCache: false,
+      confidence: geminiCard.confidence ?? 0.9,
+    };
+  }
+
+  /** Identifies a PSA slab from the cert number in its label barcode or QR code. */
+  async scanBarcode(body: { barcode?: string }) {
+    const certNumber = parseCertNumber(body?.barcode ?? "");
+    if (!certNumber) {
+      throw new BadRequestError("That barcode isn't a PSA cert number. Tap Capture to scan the card instead.");
+    }
+
+    const card = psaCertToCard(await fetchPsaCert(certNumber));
+    const { cardId, variantId, rslCardId } = await this.persistScannedCard(card, null, "psa");
+
+    return {
+      card,
+      cardId,
+      variantId,
+      rslCardId: variantId ? rslCardId : null,
+      fromCache: false,
+      confidence: card.confidence,
+    };
+  }
+
+  /**
+   * Saves a scanned card (player, card, variant) and starts a background comps refresh.
+   * Shared by photo scans (Gemini) and slab cert scans (PSA). DB errors are logged, not thrown.
+   */
+  private async persistScannedCard(card: any, imageHash: string | null, source: "gemini" | "psa" = "gemini") {
     // 3. Persist to DB (best-effort, fire-and-forget errors)
-    const cardId = generateCardId(geminiCard);
+    const cardId = generateCardId(card);
     let variantId: string | null = null;
     let finalCardId = cardId;
     let finalRslCardId: string | null = null;
 
     try {
       // 3a. Ensure player exists
-      const normPlayerName = geminiCard.player_name;
+      const normPlayerName = card.player_name;
       const playerLookup = await db.execute(sql`
         SELECT id FROM players WHERE LOWER(name) = LOWER(${normPlayerName}) LIMIT 1
       `);
@@ -234,7 +273,7 @@ export class AiNarrativeService {
       if (!playerId) {
         const playerInsert = await db.execute(sql`
           INSERT INTO players (id, name, sport, created_at, updated_at)
-          VALUES (gen_random_uuid(), ${normPlayerName}, ${geminiCard.sport || "basketball"}, NOW(), NOW())
+          VALUES (gen_random_uuid(), ${normPlayerName}, ${card.sport || "basketball"}, NOW(), NOW())
           ON CONFLICT (name) DO UPDATE SET updated_at = NOW()
           RETURNING id
         `);
@@ -255,10 +294,10 @@ export class AiNarrativeService {
                 id, player_id, year, set_name, card_number,
                 manufacturer, is_rookie, source, created_at, updated_at
               ) VALUES (
-                ${cardId}, ${playerId}, ${geminiCard.year ?? null}::integer,
-                ${geminiCard.set_name ?? null}::varchar, ${geminiCard.card_number ?? null}::varchar,
-                ${geminiCard.manufacturer ?? null}::varchar,
-                ${geminiCard.is_rookie ?? false}::boolean, 'gemini', NOW(), NOW()
+                ${cardId}, ${playerId}, ${card.year ?? null}::integer,
+                ${card.set_name ?? null}::varchar, ${card.card_number ?? null}::varchar,
+                ${card.manufacturer ?? null}::varchar,
+                ${card.is_rookie ?? false}::boolean, ${source}, NOW(), NOW()
               )
             `);
           } catch (err: any) {
@@ -276,29 +315,29 @@ export class AiNarrativeService {
         const finalCardRow = await db.execute(sql`
           SELECT id FROM cards 
           WHERE player_id = ${playerId} 
-            AND (year = ${geminiCard.year ?? null}::integer OR (year IS NULL AND ${geminiCard.year ?? null}::integer IS NULL))
-            AND (set_name = ${geminiCard.set_name ?? null}::varchar OR (set_name IS NULL AND ${geminiCard.set_name ?? null}::varchar IS NULL))
+            AND (year = ${card.year ?? null}::integer OR (year IS NULL AND ${card.year ?? null}::integer IS NULL))
+            AND (set_name = ${card.set_name ?? null}::varchar OR (set_name IS NULL AND ${card.set_name ?? null}::varchar IS NULL))
             AND (
-              card_number = ${geminiCard.card_number ?? null}::varchar 
+              card_number = ${card.card_number ?? null}::varchar 
               OR card_number IS NULL 
-              OR ${geminiCard.card_number ?? null}::varchar IS NULL
+              OR ${card.card_number ?? null}::varchar IS NULL
             )
-          ORDER BY (card_number = ${geminiCard.card_number ?? null}::varchar) DESC, created_at ASC
+          ORDER BY (card_number = ${card.card_number ?? null}::varchar) DESC, created_at ASC
           LIMIT 1
         `);
         finalCardId = (finalCardRow.rows[0] as any)?.id || cardId;
 
         // 3c. Upsert variant
-        const variantName = geminiCard.variation || "Base";
+        const variantName = card.variation || "Base";
         const rslCardUniqueName = `${finalCardId}_${norm(variantName)}`;
-        const isAutograph = geminiCard.is_autograph ?? /auto|autograph/i.test(variantName);
-        const isRelic = geminiCard.is_relic ?? /patch|relic|mem/i.test(variantName);
+        const isAutograph = card.is_autograph ?? /auto|autograph/i.test(variantName);
+        const isRelic = card.is_relic ?? /patch|relic|mem/i.test(variantName);
         const isParallel = variantName.toLowerCase() !== "base";
         const printRunMatch = variantName.match(/\/(\d+)/);
         const printRun = printRunMatch ? parseInt(printRunMatch[1]) : null;
 
-        const setName = geminiCard.set_name || null;
-        const cardYear = geminiCard.year || null;
+        const setName = card.set_name || null;
+        const cardYear = card.year || null;
 
         // Ensure "Base" variant exists
         const baseVariantRes = await db.execute(sql`
@@ -365,41 +404,39 @@ export class AiNarrativeService {
         finalRslCardId = resolvedRslCardId;
       }
 
-      // 3d. Save image hash
-      await db.execute(sql`
-        INSERT INTO image_hashes (id, image_hash, card_id, variant_id, confidence, created_at)
-        VALUES (gen_random_uuid(), ${imageHash}, ${finalCardId}, ${variantId}, ${geminiCard.confidence ?? 0.9}, NOW())
-        ON CONFLICT (image_hash) DO NOTHING
-      `);
+      // 3d. Save image hash (photo scans only)
+      if (imageHash) {
+        await db.execute(sql`
+          INSERT INTO image_hashes (id, image_hash, card_id, variant_id, confidence, created_at)
+          VALUES (gen_random_uuid(), ${imageHash}, ${finalCardId}, ${variantId}, ${card.confidence ?? 0.9}, NOW())
+          ON CONFLICT (image_hash) DO NOTHING
+        `);
+      }
     } catch (dbErr: any) {
       console.warn("scan-card: DB persist failed (non-fatal):", dbErr.message);
     }
 
     // 4. Trigger price refresh in background
     if (variantId) {
-      const query = geminiCard.search_string || `${geminiCard.player_name} ${geminiCard.year} ${geminiCard.set_name} ${geminiCard.variation || ""}`.trim();
+      const query = card.search_string || `${card.player_name} ${card.year} ${card.set_name} ${card.variation || ""}`.trim();
       const grades = ["RAW", "PSA_10", "PSA_9"];
+      // A slab with a known grade also refreshes that exact grade's comps.
+      const ownGrade = card.grading?.company && card.grading?.grade ? `${card.grading.company}_${card.grading.grade}` : null;
+      if (ownGrade && /^[A-Z]+_\d+(\.5)?$/.test(ownGrade) && !grades.includes(ownGrade)) grades.push(ownGrade);
       const listingRepo = new ListingRepository();
       const ebayService = new EbayService(env);
       const myslabsService = new MyslabsService(env);
       const soldCompsService = new SoldCompsService(env);
 
       for (const grade of grades) {
-        listingRepo.ebaySold({ q: query, variant_id: variantId, grade_key: grade, filter: geminiCard.filter }, ebayService, soldCompsService)
+        listingRepo.ebaySold({ q: query, variant_id: variantId, grade_key: grade, filter: card.filter }, ebayService, soldCompsService)
           .catch((err) => console.error("scan-card (live): failed to trigger ebay price refresh for grade:", grade, err));
           
-        listingRepo.myslabsSold({ q: query, variant_id: variantId, grade_key: grade, filter: geminiCard.filter }, myslabsService)
+        listingRepo.myslabsSold({ q: query, variant_id: variantId, grade_key: grade, filter: card.filter }, myslabsService)
           .catch((err) => console.error("scan-card (live): failed to trigger myslabs price refresh for grade:", grade, err));
       }
     }
 
-    return {
-      card: geminiCard,
-      cardId,
-      variantId,
-      rslCardId: variantId ? finalRslCardId : null,
-      fromCache: false,
-      confidence: geminiCard.confidence ?? 0.9,
-    };
+    return { cardId, variantId, rslCardId: finalRslCardId };
   }
 }

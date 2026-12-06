@@ -39,7 +39,7 @@ function getApiTaskName(method: string, path: string) {
   if (path.includes("/v1/analytics/daily")) return "Fetch Daily Analytics";
   if (path.includes("/v1/analytics/today-activity")) return "Fetch Today's Activity";
   if (path.includes("/v1/analytics/dashboard")) return "Fetch Dashboard Data";
-  if (path.includes("/v1/cards/scan/barcode")) return "Scan Barcode";
+  if (path.includes("/v1/narratives/scan-barcode")) return "Scan Barcode";
   if (path.includes("/v1/narratives/scan-card")) return "AI Card Scan";
   if (path.includes("/v1/auth/login")) return "User Login";
   

@@ -94,7 +94,7 @@ export const ENDPOINTS = {
 
   cards: {
     scan: "/v1/narratives/scan-card",
-    scanBarcode: "/v1/cards/scan/barcode",
+    scanBarcode: "/v1/narratives/scan-barcode",
     search: "/v1/cards/search",
     detail: (id: string) => `/v1/cards/${id}`,
     comps: (id: string) => `/v1/cards/${id}/comps`,

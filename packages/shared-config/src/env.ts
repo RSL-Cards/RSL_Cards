@@ -18,6 +18,8 @@ const envSchema = z.object({
   PORT: z.coerce.number().optional().default(8080),
   AUTH_SERVICE_PORT: z.coerce.number().optional().default(8080),
   XIMILAR_API_KEY: z.string().optional().default(""),
+  // PSA Public API bearer token (psacard.com/publicapi), used for slab cert barcode lookups.
+  PSA_API_TOKEN: z.string().optional().default(""),
   EBAY_ENV: z.enum(["sandbox", "production"]).optional().default("sandbox"),
   EBAY_MARKETPLACE_ID: z.string().optional().default("EBAY_US"),
   EBAY_SANDBOX_CLIENT_ID: z.string().optional().default(""),

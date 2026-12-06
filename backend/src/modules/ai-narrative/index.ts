@@ -19,6 +19,7 @@ export const aiNarrativeModule = new Elysia({ prefix: "/v1/narratives" })
   .group("", (app) => app
     .use(requireDealer)
     .post("/scan-card", controller.scanCard)
+    .post("/scan-barcode", controller.scanBarcode)
     .get("/trigger-ingestion", controller.triggerIngestion)
     .get("/feed", controller.getFeed)
     .get("/inventory", controller.getInventoryNarratives)

@@ -1,8 +1,8 @@
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { View, Text, StyleSheet, Dimensions, Linking } from "react-native";
-import { useRouter } from "expo-router";
-import { CameraView, useCameraPermissions } from "expo-camera";
+import { useFocusEffect, useRouter } from "expo-router";
+import { CameraView, useCameraPermissions, type BarcodeScanningResult } from "expo-camera";
 import * as ImageManipulator from "expo-image-manipulator";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
@@ -21,6 +21,47 @@ import { Tappable } from "../../src/components/ui/Tappable";
 import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../../src/constants/theme";
 import { BuyStepHeader } from "./_layout";
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
+
+// The preview box is card-shaped (2.5 x 3.5) and the guide frame sits 5% / 8% inside it.
+// We crop to the guide plus a little slack so a card held slightly large keeps its borders,
+// which matter for telling parallels apart.
+const PREVIEW_ASPECT = 2.5 / 3.5;
+const FRAME_CROP = { left: 0.02, top: 0.05, right: 0.98, bottom: 0.95 };
+const UPLOAD_WIDTH = 1024;
+
+// PSA slab labels carry the cert number as a 1D barcode or a psacard.com/cert/<n> QR code.
+const SLAB_BARCODE_TYPES = ["qr", "code128", "code39", "code93", "codabar"] as const;
+const SAME_BARCODE_COOLDOWN_MS = 10_000;
+
+/** The cert number in a PSA slab barcode, or null for anything else (backend checks again). */
+function psaCertFromBarcode(data: string): string | null {
+  const value = (data || "").trim();
+  const fromUrl = value.match(/psacard\.com\/cert\/(\d{7,10})(?!\d)/i);
+  if (fromUrl) return fromUrl[1];
+  return /^\d{7,10}$/.test(value) ? value : null;
+}
+
+/**
+ * Where the guide frame falls in the captured photo. The preview fills its box with
+ * aspect-fill, so the visible part of the photo is its centred crop at the box's ratio.
+ * Returns null when the photo is landscape: some Android devices report the sensor's
+ * unrotated size, and a wrong crop is worse than sending the whole photo.
+ */
+function frameCropRect(width: number, height: number) {
+  if (!width || !height || width > height) return null;
+  const visibleW = Math.min(width, height * PREVIEW_ASPECT);
+  const visibleH = Math.min(height, width / PREVIEW_ASPECT);
+  const offsetX = (width - visibleW) / 2;
+  const offsetY = (height - visibleH) / 2;
+  const originX = Math.round(offsetX + visibleW * FRAME_CROP.left);
+  const originY = Math.round(offsetY + visibleH * FRAME_CROP.top);
+  return {
+    originX,
+    originY,
+    width: Math.min(width - originX, Math.round(visibleW * (FRAME_CROP.right - FRAME_CROP.left))),
+    height: Math.min(height - originY, Math.round(visibleH * (FRAME_CROP.bottom - FRAME_CROP.top))),
+  };
+}
 
 export default function BuyScanScreen() {
   const router = useRouter();
@@ -47,6 +88,35 @@ export default function BuyScanScreen() {
     setShowAiConsent(true);
   };
 
+  // Slab barcodes scan on their own. The camera keeps running while comps is pushed on top,
+  // so only react while this screen is focused, once per lookup, and not to the same slab
+  // again right after a miss.
+  const isFocused = useRef(false);
+  const barcodeBusy = useRef(false);
+  const lastBarcode = useRef<{ cert: string; at: number } | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      isFocused.current = true;
+      barcodeBusy.current = false;
+      return () => {
+        isFocused.current = false;
+      };
+    }, [])
+  );
+
+  const handleBarcodeScanned = ({ data }: BarcodeScanningResult) => {
+    if (!isFocused.current || barcodeBusy.current || isScanning || showAiConsent) return;
+    const cert = psaCertFromBarcode(data);
+    if (!cert) return;
+    const last = lastBarcode.current;
+    if (last && last.cert === cert && Date.now() - last.at < SAME_BARCODE_COOLDOWN_MS) return;
+
+    barcodeBusy.current = true;
+    lastBarcode.current = { cert, at: Date.now() };
+    // On success the hook opens comps; the lock is released when this screen is focused again.
+    scanBarcode(cert, { onError: () => { barcodeBusy.current = false; } });
+  };
+
   // Auto-request camera permission on mount so system dialog displays natively without pre-prompt gate
   useEffect(() => {
     if (!permission) {
@@ -65,10 +135,26 @@ export default function BuyScanScreen() {
       });
 
       if (photo?.uri) {
-        const manipResult = await ImageManipulator.manipulateAsync(
+        const saveOptions = { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG, base64: true };
+        // Single-card scans are cropped to the guide frame; multi-card scans keep the whole
+        // photo because the cards can be anywhere in it.
+        const crop = scanMode === "single" ? frameCropRect(photo.width, photo.height) : null;
+        let manipResult: ImageManipulator.ImageResult | null = null;
+        if (crop) {
+          try {
+            manipResult = await ImageManipulator.manipulateAsync(
+              photo.uri,
+              [{ crop }, ...(crop.width > UPLOAD_WIDTH ? [{ resize: { width: UPLOAD_WIDTH } }] : [])],
+              saveOptions
+            );
+          } catch (cropError) {
+            console.warn("Frame crop failed, sending full photo:", cropError);
+          }
+        }
+        manipResult ??= await ImageManipulator.manipulateAsync(
           photo.uri,
-          [{ resize: { width: 1024 } }],
-          { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+          [{ resize: { width: UPLOAD_WIDTH } }],
+          saveOptions
         );
 
         if (manipResult.base64) {
@@ -174,6 +260,8 @@ export default function BuyScanScreen() {
                 style={StyleSheet.absoluteFill}
                 facing="back"
                 mode="picture"
+                barcodeScannerSettings={{ barcodeTypes: [...SLAB_BARCODE_TYPES] }}
+                onBarcodeScanned={scanMode === "single" ? handleBarcodeScanned : undefined}
               />
 
               {/* Dark mask around the card frame */}
