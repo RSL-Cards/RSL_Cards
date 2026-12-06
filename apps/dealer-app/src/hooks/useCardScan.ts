@@ -97,6 +97,10 @@ export function useBarcodeScan() {
       router.push("/buy/comps");
     },
     onError: (error: any) => {
+      // Barcode scans fire on their own, so stay quiet when our side fails (PSA lookups
+      // not configured, PSA down): the dealer can still tap Capture.
+      const status = error?.response?.status;
+      if (!status || status >= 500) return;
       const message =
         error?.response?.data?.message ?? "Could not find card. Try again.";
       Toast.show({
