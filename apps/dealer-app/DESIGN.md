@@ -90,3 +90,27 @@ stay as literal hex in their logo badges only.
 - Plain words in the UI. No internal or technical terms (BullMQ, SSE, OTP code
   is "verification code", "Production Suite"), no marketing filler.
 - Errors say what happened and what to do next.
+
+## First-run intro (`app/(auth)/intro.tsx`)
+
+Decision record, December 2026.
+
+- **Why:** a new user used to land on a sign-up wall without seeing what the
+  app does. Collector apps (Cardstock) open with swipeable slides that show the
+  payoff first. RSL's payoff is different: dealers log deals fast, see profit
+  and list to eBay.
+- **Layout (approved option A):** three swipeable slides. Each slide is a
+  live-looking piece of our own UI on top of a card, one short headline, page
+  dots, and one primary button. "Sign in" sits top right for returning users.
+  Shown once, only when signed out; afterwards the app opens on the welcome
+  screen as before.
+- **Slides:** 1 "Log every buy and sell in seconds" (sale receipt with
+  profit), 2 "Know your profit at every show" (show summary with a bar chart),
+  3 "List to eBay in one tap" (listing ready with sold comps).
+- **Card art is original** (`DemoSlab`): drawn in code, no real card photos,
+  set names, grader or league logos, and fictional player names. Every number
+  is sample data and the visuals are labelled as examples.
+- **Rejected:** review stars or counts (we don't have them yet), a fake
+  "free trial" button, auto-advancing slides, stock card photos from eBay.
+- **Motion:** the visual rises and fades in when its slide is first shown, the
+  active dot widens with the swipe. Both are skipped with Reduce Motion.
