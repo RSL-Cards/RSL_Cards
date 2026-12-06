@@ -93,15 +93,21 @@ export class EcsStack extends cdk.Stack {
       'RESEND_API_KEY', 'ONESIGNAL_APP_ID', 'ONESIGNAL_REST_API_KEY',
       'SOLD_COMPS_KEY', 'SPORTRADAR_ASSOCIATED_PRESS',
       'MYSLABS_CLIENT_ID', 'MYSLABS_CLIENT_SECRET',
+      // Create /rsl/<env>/config/psa_api_token (SecureString) before deploying: ECS won't
+      // start tasks whose secret parameter is missing.
+      'PSA_API_TOKEN',
     ];
 
     const secrets: Record<string, ecs.Secret> = {};
     for (const key of dynamicSecretKeys) {
-      const ssmParam = ssm.StringParameter.fromStringParameterName(
-        this,
-        `EcsSec_${key}`,
-        `/rsl/${environmentName}/config/${key.toLowerCase()}`
-      );
+      // forceDynamicReference: only the parameter ARN is used (ECS resolves the value at task start),
+      // so CloudFormation never reads the value. Without it CDK emits an
+      // AWS::SSM::Parameter::Value<String> template parameter, which fails for SecureString parameters
+      // and stores resolved secret values in the stack's parameters.
+      const ssmParam = ssm.StringParameter.fromStringParameterAttributes(this, `EcsSec_${key}`, {
+        parameterName: `/rsl/${environmentName}/config/${key.toLowerCase()}`,
+        forceDynamicReference: true,
+      });
       secrets[key] = ecs.Secret.fromSsmParameter(ssmParam);
     }
 

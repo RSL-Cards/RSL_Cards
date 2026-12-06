@@ -55,6 +55,10 @@ export class AiNarrativeController {
     return await this.service.scanCard(body);
   };
 
+  scanBarcode = async ({ body }: { body: any }) => {
+    return await this.service.scanBarcode(body);
+  };
+
   triggerIngestion = async () => {
     return { triggered: true, message: "Manual ingestion triggered successfully" };
   };
