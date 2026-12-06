@@ -1,9 +1,8 @@
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useState, useEffect } from "react";
 import {
   View,
   Text,
-  TouchableOpacity,
   TextInput,
   ScrollView,
   StyleSheet,
@@ -23,11 +22,13 @@ import {
 import { useAuthStore } from "../../src/stores/authStore";
 import Toast from "react-native-toast-message";
 import { Ionicons } from "@expo/vector-icons";
-import { COLORS, SPACING, RADIUS, SHADOWS } from "../../src/constants/theme";
-import { Typography } from "../../src/components/ui/Typography";
+import { COLORS, SPACING, RADIUS, TYPE, ICON_SIZE } from "../../src/constants/theme";
 import RSLLoader from "../../src/components/RSLLoader";
-import { Surface } from "../../src/components/ui/Surface";
 import { CustomAlertModal } from "../../src/components/ui/CustomAlertModal";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { Button } from "../../src/components/ui/Button";
+import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
+import { SectionLabel } from "../../src/components/ui/SectionLabel";
 
 const SPORTS = [
   "Football",
@@ -39,13 +40,14 @@ const SPORTS = [
 ];
 const PAYMENT_TYPES = [
   { key: "venmo", icon: "wallet-outline", color: "#008CFF", label: "Venmo", placeholder: "@handle" },
-  { key: "cashapp", icon: "logo-usd", color: "#00D632", label: "CashApp", placeholder: "$cashtag" },
-  { key: "zelle", icon: "card-outline", color: "#6C1CD1", label: "Zelle", placeholder: "Phone/Email" },
+  { key: "cashapp", icon: "logo-usd", color: "#00D632", label: "Cash App", placeholder: "$cashtag" },
+  { key: "zelle", icon: "card-outline", color: "#6C1CD1", label: "Zelle", placeholder: "Phone or email" },
   { key: "paypal", icon: "logo-paypal", color: "#003087", label: "PayPal", placeholder: "Email" },
 ] as const;
 
 export default function SettingsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
   const { data: profile, isLoading, refetch, isRefetching } = useProfile();
   const { mutate: updateProfile, isPending } = useUpdateProfile();
@@ -170,6 +172,9 @@ export default function SettingsScreen() {
     .toUpperCase()
     .slice(0, 2);
 
+  const roleLabel = (user?.role ?? "dealer").replace(/_/g, " ");
+  const avatarUri = localUri ?? user?.photoUrl;
+
   if (isLoading) {
     return (
       <SafeAreaView
@@ -184,157 +189,139 @@ export default function SettingsScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Typography variant="h1" weight="400">‹</Typography>
-        </TouchableOpacity>
-        <Typography variant="h2" weight="700">Settings</Typography>
-        <View style={{ width: 40 }} />
-      </View>
+    <SafeAreaView style={styles.container} edges={["top"]}>
+      <ScreenHeader title="Settings" leading="back" />
 
       <ScrollView
+        style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl
             refreshing={isRefetching}
             onRefresh={refetch}
-            tintColor={COLORS.primary}
+            tintColor={COLORS.primaryText}
             colors={[COLORS.primary]}
           />
         }
       >
-        {/* Profile section */}
-        <Text style={styles.sectionLabel}>PROFILE</Text>
-        <View style={styles.sectionCard}>
-          <View style={styles.avatarRow}>
-            <TouchableOpacity
-              onPress={handlePickAvatar}
-              style={styles.avatarWrap}
-              activeOpacity={0.8}
-            >
-              <View style={styles.avatar}>
-                {(localUri ?? user?.photoUrl) ? (
-                  <Image
-                    source={{ uri: (localUri ?? user?.photoUrl) as string }}
-                    style={[StyleSheet.absoluteFill, { borderRadius: 28 }]}
-                    resizeMode="cover"
-                  />
-                ) : (
-                  <Text style={styles.avatarText}>{initials}</Text>
-                )}
-                {isUploadingAvatar && (
-                  <View
-                    style={[
-                      StyleSheet.absoluteFill,
-                      {
-                        backgroundColor: "rgba(0,0,0,0.55)",
-                        borderRadius: 28,
-                        alignItems: "center",
-                        justifyContent: "center",
-                      },
-                    ]}
-                  >
-                    <ActivityIndicator color="white" size="small" />
-                  </View>
-                )}
-              </View>
-              {!isUploadingAvatar && (
-                <View style={styles.cameraIcon}>
-                  <Ionicons name="camera" size={12} color="white" />
+        {/* Photo and name */}
+        <View style={styles.avatarRow}>
+          <Tappable
+            onPress={handlePickAvatar}
+            pressScale={0.94}
+            accessibilityLabel="Change profile photo"
+            style={styles.avatarWrap}
+          >
+            <View style={styles.avatar}>
+              {avatarUri ? (
+                <Image
+                  source={{ uri: avatarUri as string }}
+                  style={[StyleSheet.absoluteFill, { borderRadius: 32 }]}
+                  resizeMode="cover"
+                />
+              ) : (
+                <Text style={styles.avatarText}>{initials}</Text>
+              )}
+              {isUploadingAvatar && (
+                <View style={styles.avatarBusy}>
+                  <ActivityIndicator color={COLORS.white} size="small" />
                 </View>
               )}
-            </TouchableOpacity>
-            <View style={{ flex: 1, marginLeft: 14 }}>
-              <Typography variant="body" weight="700">
-                {profile?.displayName ?? user?.email}
-              </Typography>
-              <Typography variant="caption" color={COLORS.zinc400} style={{ marginTop: 2 }}>
-                {(user?.role ?? "dealer").toUpperCase()} Account
-              </Typography>
-              <Typography variant="caption" color={COLORS.zinc500} style={{ marginTop: 4 }}>
-                Tap photo to change
-              </Typography>
             </View>
+            {!isUploadingAvatar && (
+              <View style={styles.cameraIcon}>
+                <Ionicons name="camera-outline" size={ICON_SIZE.sm} color={COLORS.text} />
+              </View>
+            )}
+          </Tappable>
+          <View style={{ flex: 1, marginLeft: SPACING.md }}>
+            <Text style={styles.profileName} numberOfLines={1}>
+              {profile?.displayName ?? user?.email}
+            </Text>
+            <Text style={styles.profileMeta}>
+              {roleLabel.charAt(0).toUpperCase() + roleLabel.slice(1).toLowerCase()} account
+            </Text>
+            <Text style={styles.profileHint}>Tap the photo to change it</Text>
           </View>
+        </View>
 
-          <View style={styles.fieldDivider} />
+        {/* Profile */}
+        <SectionLabel>Profile</SectionLabel>
+        <Text style={styles.fieldLabel}>Display name</Text>
+        <TextInput
+          style={styles.fieldInput}
+          value={displayName}
+          onChangeText={setDisplayName}
+          placeholderTextColor={COLORS.textMuted}
+          placeholder="Your name"
+        />
 
-          <Text style={styles.fieldLabel}>DISPLAY NAME</Text>
+        <Text style={[styles.fieldLabel, styles.fieldGap]}>Email</Text>
+        <View>
           <TextInput
-            style={styles.fieldInput}
-            value={displayName}
-            onChangeText={setDisplayName}
-            placeholderTextColor={COLORS.zinc500}
-            placeholder="Your name"
-          />
-
-          <Text style={[styles.fieldLabel, { marginTop: 16 }]}>EMAIL</Text>
-          <TextInput
-            style={[styles.fieldInput, { color: COLORS.zinc500 }]}
+            style={[styles.fieldInput, styles.fieldReadOnly]}
             value={user?.email ?? ""}
             editable={false}
           />
-
-          <Text style={[styles.fieldLabel, { marginTop: 16 }]}>PHONE</Text>
-          <TextInput
-            style={styles.fieldInput}
-            value={phone}
-            onChangeText={setPhone}
-            keyboardType="phone-pad"
-            placeholder="(optional)"
-            placeholderTextColor={COLORS.zinc500}
-          />
-
-          <Text style={[styles.fieldLabel, { marginTop: 16 }]}>BIO</Text>
-          <TextInput
-            style={[
-              styles.fieldInput,
-              { height: 80, paddingTop: 12, textAlignVertical: "top" },
-            ]}
-            value={bio}
-            onChangeText={setBio}
-            multiline
-            placeholder="Tell buyers about yourself..."
-            placeholderTextColor={COLORS.zinc500}
+          <Ionicons
+            name="lock-closed-outline"
+            size={ICON_SIZE.sm}
+            color={COLORS.textMuted}
+            style={styles.fieldLock}
           />
         </View>
 
-        {/* Sports preferences */}
-        <Text style={styles.sectionLabel}>SPORTS PREFERENCES</Text>
-        <View style={styles.sectionCard}>
-          <View style={styles.chipsGrid}>
-            {SPORTS.map((sport) => {
-              const isSelected = selectedSports.includes(sport);
-              return (
-                <TouchableOpacity
-                  key={sport}
-                  style={[
-                    styles.sportChip,
-                    isSelected && styles.sportChipSelected,
-                  ]}
-                  onPress={() => toggleSport(sport)}
-                  activeOpacity={0.75}
-                >
-                  <Text
-                    style={[
-                      styles.sportChipText,
-                      isSelected && styles.sportChipTextSelected,
-                    ]}
-                  >
-                    {sport}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+        <Text style={[styles.fieldLabel, styles.fieldGap]}>Phone (optional)</Text>
+        <TextInput
+          style={[styles.fieldInput, TYPE.tabular]}
+          value={phone}
+          onChangeText={setPhone}
+          keyboardType="phone-pad"
+          placeholder="(555) 123-4567"
+          placeholderTextColor={COLORS.textMuted}
+        />
+
+        <Text style={[styles.fieldLabel, styles.fieldGap]}>Bio</Text>
+        <TextInput
+          style={[styles.fieldInput, styles.fieldMultiline]}
+          value={bio}
+          onChangeText={setBio}
+          multiline
+          placeholder="Tell buyers about yourself"
+          placeholderTextColor={COLORS.textMuted}
+        />
+
+        {/* Sports */}
+        <SectionLabel>Sports you deal in</SectionLabel>
+        <View style={styles.chipsGrid}>
+          {SPORTS.map((sport) => {
+            const isSelected = selectedSports.includes(sport);
+            return (
+              <Tappable
+                key={sport}
+                style={[styles.sportChip, isSelected && styles.sportChipSelected]}
+                onPress={() => toggleSport(sport)}
+                pressScale={0.94}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: isSelected }}
+                accessibilityLabel={sport}
+              >
+                {isSelected && (
+                  <Ionicons name="checkmark" size={ICON_SIZE.sm} color={COLORS.white} style={{ marginRight: 4 }} />
+                )}
+                <Text style={[styles.sportChipText, isSelected && styles.sportChipTextSelected]}>
+                  {sport}
+                </Text>
+              </Tappable>
+            );
+          })}
         </View>
 
         {/* Payment methods */}
-        <Text style={styles.sectionLabel}>PAYMENT HANDLES</Text>
-        <View style={styles.sectionCard}>
+        <SectionLabel>Payment handles</SectionLabel>
+        <View style={styles.card}>
           {PAYMENT_TYPES.map((pm, i) => (
             <View
               key={pm.key}
@@ -343,7 +330,9 @@ export default function SettingsScreen() {
                 i < PAYMENT_TYPES.length - 1 && styles.rowBorder,
               ]}
             >
-              <Ionicons name={pm.icon as any} size={20} color={pm.color} style={{ marginRight: 12 }} />
+              <View style={[styles.paymentBadge, { backgroundColor: pm.color }]}>
+                <Ionicons name={pm.icon as any} size={ICON_SIZE.sm} color={COLORS.white} />
+              </View>
               <Text style={styles.paymentLabel}>{pm.label}</Text>
               <TextInput
                 style={styles.paymentInput}
@@ -352,61 +341,41 @@ export default function SettingsScreen() {
                   setPmHandles((prev) => ({ ...prev, [pm.key]: v }))
                 }
                 placeholder={pm.placeholder}
-                placeholderTextColor={COLORS.zinc500}
+                placeholderTextColor={COLORS.textMuted}
                 autoCapitalize="none"
+                accessibilityLabel={`${pm.label} handle`}
               />
             </View>
           ))}
         </View>
 
-        {/* Account Actions / Deletion */}
-        <Text style={styles.sectionLabel}>ACCOUNT ACTIONS</Text>
-        <View style={[styles.sectionCard, styles.dangerCard]}>
-          <Typography variant="body" weight="700" color={COLORS.destructive}>
-            Permanent Account Deletion
-          </Typography>
-          <Typography
-            variant="caption"
-            color={COLORS.zinc400}
-            style={{ marginTop: 4, marginBottom: 14, lineHeight: 18 }}
-          >
-            Deleting your account permanently removes your dealer profile, inventory items, sales records, comps history, and personal data. This cannot be undone.
-          </Typography>
-          <TouchableOpacity
-            style={styles.deleteAccountBtn}
+        {/* Delete account */}
+        <SectionLabel>Account</SectionLabel>
+        <View style={[styles.card, { padding: SPACING.md }]}>
+          <Text style={styles.dangerTitle}>Delete account</Text>
+          <Text style={styles.dangerText}>
+            Permanently removes your profile, inventory, sales and price history. This can't be undone.
+          </Text>
+          <Button
+            label="Delete account"
+            variant="destructive"
+            icon="trash-outline"
             onPress={() => setShowDeleteModal(true)}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="trash-outline" size={16} color={COLORS.destructive} style={{ marginRight: 6 }} />
-            <Typography variant="caption" weight="800" color={COLORS.destructive}>
-              Delete Account
-            </Typography>
-          </TouchableOpacity>
+          />
         </View>
       </ScrollView>
 
       {/* Save button */}
-      <View style={styles.bottomBar}>
-        <TouchableOpacity
-          style={[styles.saveBtn, isPending && { opacity: 0.6 }]}
-          onPress={handleSave}
-          activeOpacity={0.85}
-          disabled={isPending}
-        >
-          {isPending ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text style={styles.saveBtnText}>Save Changes</Text>
-          )}
-        </TouchableOpacity>
+      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
+        <Button label="Save changes" variant="primary" onPress={handleSave} loading={isPending} />
       </View>
 
       {/* Delete Account Custom Alert Modal */}
       <CustomAlertModal
         visible={showDeleteModal}
-        title="Delete Account?"
-        message="Are you sure you want to delete your account? All your inventory cards, transactions, daily logs, and dealer settings will be permanently erased. This action is irreversible."
-        confirmText={isDeletingAccount ? "Deleting..." : "Permanently Delete"}
+        title="Delete account?"
+        message="This permanently erases your inventory, transactions, show logs and settings. It can't be undone."
+        confirmText={isDeletingAccount ? "Deleting..." : "Delete forever"}
         cancelText="Cancel"
         iconName="trash-outline"
         variant="danger"
@@ -419,126 +388,112 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.background },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm,
-  },
-  backBtn: { width: 40, height: 40, justifyContent: "center" },
-  sectionLabel: {
-    color: COLORS.zinc500,
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.5,
-    paddingHorizontal: SPACING.lg,
-    marginBottom: SPACING.sm,
-    marginTop: SPACING.xs,
-  },
-  sectionCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.lg,
-    marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    overflow: "hidden",
-    padding: SPACING.md,
-  },
-  avatarRow: { flexDirection: "row", alignItems: "center", marginBottom: SPACING.xs },
+  scrollContent: { paddingHorizontal: 20, paddingTop: SPACING.sm, paddingBottom: SPACING.xl },
+  avatarRow: { flexDirection: "row", alignItems: "center" },
   avatarWrap: { position: "relative" },
   avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: COLORS.primary,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: COLORS.surfaceRaised,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
+  },
+  avatarBusy: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    borderRadius: 32,
+    alignItems: "center",
+    justifyContent: "center",
   },
   cameraIcon: {
     position: "absolute",
     bottom: -2,
     right: -2,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: COLORS.zinc900,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: COLORS.surfaceRaised,
+    borderWidth: 2,
+    borderColor: COLORS.background,
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarText: { color: COLORS.text, fontSize: 20, fontWeight: "700" },
-  fieldDivider: { height: 1, backgroundColor: COLORS.border, marginVertical: SPACING.md },
-  fieldLabel: {
-    color: COLORS.zinc500,
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1,
-    marginBottom: SPACING.sm,
-  },
+  avatarText: { ...TYPE.title2, color: COLORS.text },
+  profileName: { ...TYPE.headline, color: COLORS.text },
+  profileMeta: { ...TYPE.footnote, color: COLORS.textSecondary, marginTop: 2 },
+  profileHint: { ...TYPE.caption, color: COLORS.textMuted, marginTop: 4 },
+  fieldLabel: { ...TYPE.footnote, fontWeight: "600", color: COLORS.textSecondary, marginBottom: 6 },
+  fieldGap: { marginTop: SPACING.md },
   fieldInput: {
-    backgroundColor: COLORS.zinc900,
+    height: 48,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
     paddingHorizontal: 14,
-    paddingVertical: 12,
     color: COLORS.text,
-    fontSize: 15,
     borderWidth: 1,
     borderColor: COLORS.border,
+    ...TYPE.body,
   },
-  chipsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  fieldReadOnly: { color: COLORS.textMuted, paddingRight: 40 },
+  fieldLock: { position: "absolute", right: 14, top: 16 },
+  fieldMultiline: { height: 96, paddingTop: 12, paddingBottom: 12, textAlignVertical: "top" },
+  card: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: "hidden",
+  },
+  chipsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   sportChip: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: RADIUS.full,
-    backgroundColor: COLORS.zinc900,
-    borderWidth: 1.5,
+    flexDirection: "row",
+    alignItems: "center",
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
     borderColor: COLORS.border,
   },
   sportChipSelected: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  sportChipText: { color: COLORS.zinc400, fontSize: 13, fontWeight: "600" },
-  sportChipTextSelected: { color: COLORS.text },
+  sportChipText: { ...TYPE.subhead, fontWeight: "500", color: COLORS.textSecondary },
+  sportChipTextSelected: { color: COLORS.white, fontWeight: "600" },
   paymentRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 12,
+    minHeight: 56,
+    paddingLeft: SPACING.md,
+    paddingRight: 4,
   },
   rowBorder: { borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  paymentLabel: { color: COLORS.text, fontWeight: "600", fontSize: 14, width: 70 },
-  paymentInput: { flex: 1, color: COLORS.text, fontSize: 14, textAlign: "right" },
+  paymentBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
+  },
+  paymentLabel: { ...TYPE.callout, fontWeight: "500", color: COLORS.text, width: 76 },
+  paymentInput: {
+    flex: 1,
+    height: 48,
+    paddingHorizontal: 12,
+    color: COLORS.text,
+    textAlign: "right",
+    ...TYPE.callout,
+  },
+  dangerTitle: { ...TYPE.headline, color: COLORS.text },
+  dangerText: { ...TYPE.footnote, color: COLORS.textSecondary, marginTop: 4, marginBottom: SPACING.md },
   bottomBar: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    padding: SPACING.lg,
+    paddingHorizontal: 20,
+    paddingTop: 12,
     backgroundColor: COLORS.background,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
-  },
-  saveBtn: {
-    backgroundColor: COLORS.primary,
-    height: 56,
-    borderRadius: RADIUS.lg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  saveBtnText: { color: COLORS.text, fontWeight: "700", fontSize: 16 },
-  dangerCard: {
-    borderColor: "rgba(232, 0, 28, 0.3)",
-    backgroundColor: "rgba(232, 0, 28, 0.05)",
-  },
-  deleteAccountBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(232, 0, 28, 0.12)",
-    borderWidth: 1,
-    borderColor: "rgba(232, 0, 28, 0.4)",
-    borderRadius: RADIUS.md,
-    height: 44,
   },
 });

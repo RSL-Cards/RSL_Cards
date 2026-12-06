@@ -2,80 +2,73 @@ import { View, Text, StyleSheet } from "react-native";
 import { ToastConfig } from "react-native-toast-message";
 import { Ionicons } from "@expo/vector-icons";
 
+import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../constants/theme";
+
+type Kind = "success" | "error" | "info";
+
+const KIND: Record<Kind, { icon: keyof typeof Ionicons.glyphMap; color: string }> = {
+  success: { icon: "checkmark-circle", color: COLORS.success },
+  error: { icon: "alert-circle", color: COLORS.dangerText },
+  info: { icon: "information-circle", color: COLORS.primaryText },
+};
+
+/** One toast look for every type: surface card, border, a type icon, title and optional detail. */
+function ToastCard({ kind, text1, text2 }: { kind: Kind; text1?: string; text2?: string }) {
+  const { icon, color } = KIND[kind];
+  return (
+    <View
+      style={styles.container}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+    >
+      <Ionicons name={icon} size={ICON_SIZE.lg} color={color} style={styles.icon} />
+      <View style={styles.textWrap}>
+        {text1 ? <Text style={styles.title}>{text1}</Text> : null}
+        {text2 ? <Text style={styles.subtitle}>{text2}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
 export const toastConfig: ToastConfig = {
-  success: ({ text1, text2 }) => (
-    <View style={[styles.container, { borderLeftColor: "#00C853" }]}>
-      <View style={[styles.iconWrap, { backgroundColor: "rgba(0,200,83,0.15)" }]}>
-        <Ionicons name="checkmark-circle" size={20} color="#00C853" />
-      </View>
-      <View style={styles.textWrap}>
-        {text1 ? <Text style={styles.title}>{text1}</Text> : null}
-        {text2 ? <Text style={styles.subtitle}>{text2}</Text> : null}
-      </View>
-    </View>
-  ),
-  error: ({ text1, text2 }) => (
-    <View style={[styles.container, { borderLeftColor: "#E8001C" }]}>
-      <View style={[styles.iconWrap, { backgroundColor: "rgba(232,0,28,0.15)" }]}>
-        <Ionicons name="close-circle" size={20} color="#E8001C" />
-      </View>
-      <View style={styles.textWrap}>
-        {text1 ? <Text style={styles.title}>{text1}</Text> : null}
-        {text2 ? <Text style={styles.subtitle}>{text2}</Text> : null}
-      </View>
-    </View>
-  ),
-  info: ({ text1, text2 }) => (
-    <View style={[styles.container, { borderLeftColor: "#0057FF" }]}>
-      <View style={[styles.iconWrap, { backgroundColor: "rgba(0,87,255,0.15)" }]}>
-        <Ionicons name="information-circle" size={20} color="#0057FF" />
-      </View>
-      <View style={styles.textWrap}>
-        {text1 ? <Text style={styles.title}>{text1}</Text> : null}
-        {text2 ? <Text style={styles.subtitle}>{text2}</Text> : null}
-      </View>
-    </View>
-  ),
+  success: ({ text1, text2 }) => <ToastCard kind="success" text1={text1} text2={text2} />,
+  error: ({ text1, text2 }) => <ToastCard kind="error" text1={text1} text2={text2} />,
+  info: ({ text1, text2 }) => <ToastCard kind="info" text1={text1} text2={text2} />,
 };
 
 const styles = StyleSheet.create({
   container: {
     width: "90%",
-    backgroundColor: "#111111",
-    borderRadius: 12,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: "#2A2A2A",
-    borderLeftWidth: 4,
+    borderColor: COLORS.border,
     flexDirection: "row",
-    alignItems: "center",
-    padding: 12,
-    paddingHorizontal: 16,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.5,
-    shadowRadius: 16,
+    alignItems: "flex-start",
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    shadowColor: COLORS.black,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
     elevation: 8,
   },
-  iconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
+  icon: {
     marginRight: 12,
   },
   textWrap: {
     flex: 1,
+    justifyContent: "center",
+    minHeight: 24,
   },
   title: {
-    color: "white",
-    fontSize: 15,
-    fontWeight: "700",
-    marginBottom: 2,
+    ...TYPE.subhead,
+    fontWeight: "600",
+    color: COLORS.text,
   },
   subtitle: {
-    color: "#888888",
-    fontSize: 13,
-    lineHeight: 18,
+    ...TYPE.footnote,
+    color: COLORS.textSecondary,
+    marginTop: 2,
   },
 });

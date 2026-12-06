@@ -2,8 +2,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useState } from "react";
 import {
   View,
+  Text,
   ScrollView,
-  TouchableOpacity,
   Linking,
   StyleSheet,
   Image,
@@ -11,59 +11,52 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { COLORS, SPACING, RADIUS } from "../../src/constants/theme";
-import { Typography } from "../../src/components/ui/Typography";
-import { Surface } from "../../src/components/ui/Surface";
+import Constants from "expo-constants";
+import { COLORS, SPACING, RADIUS, TYPE, ICON_SIZE } from "../../src/constants/theme";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
+import { SectionLabel } from "../../src/components/ui/SectionLabel";
+import { FadeInView } from "../../src/components/ui/FadeInView";
 
 const PLATFORM_FEATURES = [
   {
-    icon: "camera-outline" as const,
-    iconColor: "#0057FF",
-    title: "RSL Vision AI Scanner",
-    desc: "Computer vision and Gemini AI scanner to instantly identify card player, year, set, variation, and grade from photos or slab barcodes.",
+    icon: "scan-outline" as const,
+    title: "Scan cards",
+    desc: "Take a photo or scan a slab and the app fills in the player, year, set and grade.",
   },
   {
     icon: "layers-outline" as const,
-    iconColor: "#FFD700",
-    title: "Smart Inventory & Multi-Grade Comps",
-    desc: "Catalog RAW and Graded cards (PSA, BGS, SGC, CGC) with real-time median comps and price trend graphs from eBay & MySlabs.",
+    title: "Track inventory and profit",
+    desc: "See what you own, what you paid, what it's worth now and what you made on each sale.",
   },
   {
-    icon: "swap-horizontal-outline" as const,
-    iconColor: "#00C853",
-    title: "Buy, Sell & Trade Ledger",
-    desc: "Complete transaction management with automated cost basis, net profit calculations, inventory status updates, and cash adjustments.",
+    icon: "storefront-outline" as const,
+    title: "Log card shows",
+    desc: "Open a show, record buys, sales, trades and expenses, and see your totals when you close it.",
   },
   {
-    icon: "globe-outline" as const,
-    iconColor: "#FF9100",
-    title: "eBay Marketplace Integration",
-    desc: "Seamlessly publish, manage, and sync listings to eBay with automated sales tracking from your mobile dashboard.",
-  },
-  {
-    icon: "analytics-outline" as const,
-    iconColor: "#9C27B0",
-    title: "Card Show & Daily Logs",
-    desc: "Open and track Card Show logs with real-time show activity, net cash adjustments, and automated show closing stats.",
+    icon: "pricetag-outline" as const,
+    title: "List on eBay",
+    desc: "Put cards up for sale on eBay from your phone and see when they sell.",
   },
   {
     icon: "notifications-outline" as const,
-    iconColor: "#E8001C",
-    title: "Automated Alerts & Weekly Reports",
-    desc: "BullMQ-powered background alerts for Price Spikes (>10%), Inventory Aging (>60d), and automated Sunday Weekly Reports.",
+    title: "Get alerts",
+    desc: "Hear about price jumps, cards that have sat too long, and a weekly summary every Sunday.",
   },
 ];
 
 const QUICK_LINKS = [
-  { icon: "globe-outline" as const, label: "Official Web Portal", sub: "app.rslcards.com", url: "https://rslcards.com" },
-  { icon: "mail-outline" as const, label: "Dealer Support", sub: "rslcards.com/support", url: "https://rslcards.com/support" },
-  { icon: "document-text-outline" as const, label: "Terms & Conditions", sub: "rslcards.com/terms&conditions", url: "https://rslcards.com/terms&conditions" },
-  { icon: "shield-checkmark-outline" as const, label: "Privacy Policy", sub: "rslcards.com/privacy-policy", url: "https://rslcards.com/privacy-policy" },
+  { icon: "globe-outline" as const, label: "Website", sub: "app.rslcards.com", url: "https://rslcards.com" },
+  { icon: "mail-outline" as const, label: "Dealer support", sub: "rslcards.com/support", url: "https://rslcards.com/support" },
+  { icon: "document-text-outline" as const, label: "Terms and conditions", sub: "rslcards.com/terms&conditions", url: "https://rslcards.com/terms&conditions" },
+  { icon: "shield-checkmark-outline" as const, label: "Privacy policy", sub: "rslcards.com/privacy-policy", url: "https://rslcards.com/privacy-policy" },
 ];
 
 export default function AboutScreen() {
   const router = useRouter();
   const [refreshing, setRefreshing] = useState(false);
+  const version = Constants.expoConfig?.version ?? "1.0.0";
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -71,131 +64,86 @@ export default function AboutScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Ionicons name="chevron-back" size={24} color={COLORS.white} />
-        </TouchableOpacity>
-        <View style={{ flex: 1, alignItems: "center" }}>
-          <Typography variant="h3" weight="800">
-            About RSL Cards
-          </Typography>
-        </View>
-        <View style={{ width: 40 }} />
-      </View>
+    <SafeAreaView style={styles.container} edges={["top"]}>
+      <ScreenHeader title="About" leading="back" />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 60 }}
+        contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleRefresh}
-            tintColor={COLORS.primary}
+            tintColor={COLORS.primaryText}
             colors={[COLORS.primary]}
           />
         }
       >
-        {/* App Hero Badge */}
-        <Surface variant="elevated" padding="md" style={styles.heroBox}>
+        {/* App identity */}
+        <View style={styles.hero}>
           <Image
             source={require("../../assets/rslicon.jpeg")}
             style={styles.logo}
             resizeMode="contain"
+            accessibilityIgnoresInvertColors
           />
-          <Typography variant="h2" weight="900" style={{ letterSpacing: -0.5, marginTop: 10 }}>
+          <Text style={styles.appName} accessibilityRole="header">
             RSL Cards
-          </Typography>
-          <Typography variant="body" color={COLORS.zinc400} style={{ marginTop: 4, textAlign: "center" }}>
-            The premier sports card dealer platform &amp; marketplace engine.
-          </Typography>
-
-          <View style={styles.versionPill}>
-            <Ionicons name="shield-checkmark" size={12} color="#0057FF" />
-            <Typography variant="caption" weight="700" color="#0057FF" style={{ fontSize: 11 }}>
-              Version 1.0.0 · Production Suite
-            </Typography>
-          </View>
-        </Surface>
-
-        {/* Mission Statement */}
-        <View style={{ marginTop: SPACING.xl }}>
-          <Typography variant="label" color={COLORS.zinc500} style={styles.sectionTitle}>
-            OUR MISSION
-          </Typography>
-          <Surface variant="elevated" padding="md" style={styles.contentCard}>
-            <Typography variant="body" color={COLORS.zinc300} style={{ lineHeight: 22 }}>
-              RSL Cards combines computerized vision scanning, real-time marketplace sales comps, multi-platform e-commerce synchronization, and automated profit ledgering to give dealers a high-speed competitive advantage on the show floor and online.
-            </Typography>
-          </Surface>
+          </Text>
+          <Text style={styles.tagline}>
+            Buy, sell and keep track of sports cards, at shows and online.
+          </Text>
+          <Text style={styles.version}>Version {version}</Text>
         </View>
 
-        {/* Core Platform Capabilities */}
-        <View style={{ marginTop: SPACING.xl }}>
-          <Typography variant="label" color={COLORS.zinc500} style={styles.sectionTitle}>
-            PLATFORM CAPABILITIES
-          </Typography>
-
-          <View style={{ gap: 12 }}>
-            {PLATFORM_FEATURES.map((item) => (
-              <Surface key={item.title} variant="elevated" padding="md" style={styles.featureCard}>
-                <View style={[styles.iconWrap, { backgroundColor: `${item.iconColor}18` }]}>
-                  <Ionicons name={item.icon} size={20} color={item.iconColor} />
+        {/* What it helps with */}
+        <SectionLabel>What it helps with</SectionLabel>
+        <View style={styles.card}>
+          {PLATFORM_FEATURES.map((item, idx, arr) => (
+            <FadeInView key={item.title} index={idx}>
+              <View style={[styles.featureRow, idx < arr.length - 1 && styles.divider]}>
+                <View style={styles.iconWrap}>
+                  <Ionicons name={item.icon} size={ICON_SIZE.md} color={COLORS.primaryText} />
                 </View>
-                <View style={{ flex: 1, marginLeft: SPACING.md }}>
-                  <Typography variant="body" weight="700">
-                    {item.title}
-                  </Typography>
-                  <Typography variant="caption" color={COLORS.zinc500} style={{ marginTop: 4, lineHeight: 17 }}>
-                    {item.desc}
-                  </Typography>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.featureTitle}>{item.title}</Text>
+                  <Text style={styles.featureDesc}>{item.desc}</Text>
                 </View>
-              </Surface>
-            ))}
-          </View>
+              </View>
+            </FadeInView>
+          ))}
         </View>
 
-        {/* Official Resources & Links */}
-        <View style={{ marginTop: SPACING.xl }}>
-          <Typography variant="label" color={COLORS.zinc500} style={styles.sectionTitle}>
-            OFFICIAL RESOURCES
-          </Typography>
-
-          <Surface variant="elevated" padding="none" style={styles.contentCard}>
-            {QUICK_LINKS.map((link, idx, arr) => (
-              <TouchableOpacity
+        {/* Links */}
+        <SectionLabel>Links</SectionLabel>
+        <View style={styles.card}>
+          {QUICK_LINKS.map((link, idx, arr) => {
+            const label = link.label;
+            return (
+              <Tappable
                 key={link.label}
                 onPress={() => Linking.openURL(link.url)}
-                activeOpacity={0.7}
-                style={[
-                  styles.linkRow,
-                  idx < arr.length - 1 && styles.linkDivider,
-                ]}
+                pressScale={0.98}
+                hitSlop={0}
+                accessibilityRole="link"
+                accessibilityLabel={label}
+                accessibilityHint="Opens in your browser"
+                style={[styles.linkRow, idx < arr.length - 1 && styles.divider]}
               >
-                <View style={styles.linkIconWrap}>
-                  <Ionicons name={link.icon} size={16} color="#0057FF" />
-                </View>
-                <View style={{ flex: 1, marginLeft: SPACING.sm }}>
-                  <Typography variant="body" weight="700" style={{ fontSize: 14 }}>
-                    {link.label}
-                  </Typography>
-                  <Typography variant="caption" color={COLORS.zinc500} style={{ fontSize: 11 }}>
+                <Ionicons name={link.icon} size={ICON_SIZE.md} color={COLORS.textSecondary} style={styles.linkIcon} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.linkLabel}>{label}</Text>
+                  <Text style={styles.linkSub} numberOfLines={1}>
                     {link.sub}
-                  </Typography>
+                  </Text>
                 </View>
-                <Ionicons name="open-outline" size={14} color={COLORS.zinc600} />
-              </TouchableOpacity>
-            ))}
-          </Surface>
+                <Ionicons name="open-outline" size={ICON_SIZE.sm} color={COLORS.textMuted} />
+              </Tappable>
+            );
+          })}
         </View>
 
-        {/* Footer Copyright */}
-        <View style={{ marginTop: SPACING.xxl, alignItems: "center" }}>
-          <Typography variant="caption" color={COLORS.zinc600} style={{ fontSize: 11 }}>
-            © {new Date().getFullYear()} RSL Cards. All rights reserved.
-          </Typography>
-        </View>
+        <Text style={styles.footer}>© {new Date().getFullYear()} RSL Cards</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -204,92 +152,65 @@ export default function AboutScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#000000",
+    backgroundColor: COLORS.background,
   },
-  header: {
-    flexDirection: "row",
+  // Bottom space keeps the last link clear of the floating "Ask RSL" button.
+  scrollContent: { paddingHorizontal: 20, paddingBottom: 160 },
+  hero: {
     alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    height: 54,
-  },
-  backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: "#111111",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  heroBox: {
-    backgroundColor: "#111111",
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#222222",
-    alignItems: "center",
-    paddingVertical: 24,
-    marginTop: 8,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.sm,
   },
   logo: {
-    width: 80,
-    height: 80,
-    borderRadius: 18,
+    width: 72,
+    height: 72,
+    borderRadius: RADIUS.lg,
   },
-  versionPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "rgba(0,87,255,0.12)",
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 20,
+  appName: { ...TYPE.title2, color: COLORS.text, marginTop: 12 },
+  tagline: {
+    ...TYPE.callout,
+    color: COLORS.textSecondary,
+    textAlign: "center",
+    marginTop: 4,
+    maxWidth: 300,
+  },
+  version: { ...TYPE.footnote, ...TYPE.tabular, color: COLORS.textMuted, marginTop: 8 },
+  card: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: "rgba(0,87,255,0.3)",
-    marginTop: 14,
-  },
-  sectionTitle: {
-    fontSize: 10,
-    letterSpacing: 1.5,
-    marginBottom: 10,
-  },
-  contentCard: {
-    backgroundColor: "#111111",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#222222",
+    borderColor: COLORS.border,
     overflow: "hidden",
   },
-  featureCard: {
+  divider: {
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  featureRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    backgroundColor: "#111111",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#222222",
+    padding: SPACING.md,
+    gap: 12,
   },
   iconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: `${COLORS.primary}26`,
     alignItems: "center",
     justifyContent: "center",
   },
+  featureTitle: { ...TYPE.callout, fontWeight: "600", color: COLORS.text },
+  featureDesc: { ...TYPE.footnote, color: COLORS.textSecondary, marginTop: 2 },
   linkRow: {
     flexDirection: "row",
     alignItems: "center",
-    padding: 14,
-    paddingHorizontal: 16,
+    minHeight: 60,
+    paddingVertical: 10,
+    paddingHorizontal: SPACING.md,
   },
-  linkDivider: {
-    borderBottomWidth: 1,
-    borderBottomColor: "#1E1E1E",
-  },
-  linkIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: "rgba(0,87,255,0.1)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  linkIcon: { width: 24, textAlign: "center", marginRight: 12 },
+  linkLabel: { ...TYPE.callout, fontWeight: "500", color: COLORS.text },
+  linkSub: { ...TYPE.caption, color: COLORS.textMuted, marginTop: 2 },
+  footer: { ...TYPE.caption, color: COLORS.textMuted, textAlign: "center", marginTop: SPACING.xl },
 });

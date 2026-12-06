@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications'
 import * as Device from 'expo-device'
 import Constants from 'expo-constants'
 
+import { COLORS } from "../constants/theme";
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
@@ -52,7 +53,7 @@ async function registerForPushNotificationsAsync() {
       name: 'RSL Card Notifications',
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],
-      lightColor: '#0057FF',
+      lightColor: COLORS.primaryText,
       sound: 'default',
     })
   }

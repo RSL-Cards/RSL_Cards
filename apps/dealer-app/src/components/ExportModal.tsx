@@ -2,20 +2,22 @@ import { useState, useCallback } from "react";
 import {
   View,
   Text,
-  TouchableOpacity,
   Modal,
   StyleSheet,
-  ActivityIndicator,
   ScrollView,
-  Platform,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Paths, File } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import Toast from "react-native-toast-message";
 import { apiClient } from "../lib/apiClient";
 import { ENDPOINTS } from "../config/api";
 
+import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../constants/theme";
+import { Button } from "./ui/Button";
+import { IconButton } from "./ui/IconButton";
+import { Tappable } from "./ui/Tappable";
 type ExportType = "transactions" | "inventory";
 
 interface TimelineSuggestion {
@@ -277,6 +279,7 @@ interface ExportModalProps {
 }
 
 export function ExportModal({ visible, type, onClose }: ExportModalProps) {
+  const insets = useSafeAreaInsets();
   const [selectedKey, setSelectedKey] = useState<string>("30d");
   const [isExporting, setIsExporting] = useState(false);
   const suggestions = getTimelineSuggestions();
@@ -325,7 +328,7 @@ export function ExportModal({ visible, type, onClose }: ExportModalProps) {
 
       Toast.show({
         type: "success",
-        text1: "Export complete!",
+        text1: "Export complete",
         text2: `${rows.length} records exported as CSV.`,
       });
       onClose();
@@ -349,36 +352,34 @@ export function ExportModal({ visible, type, onClose }: ExportModalProps) {
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: 16 + insets.bottom }]}>
           {/* Handle bar */}
           <View style={styles.handleBar} />
 
           {/* Header */}
           <View style={styles.header}>
-            <View style={[styles.iconCircle, { backgroundColor: isTransactions ? "rgba(0,87,255,0.15)" : "rgba(0,200,83,0.15)" }]}>
+            <View style={styles.iconCircle}>
               <Ionicons
-                name={isTransactions ? "document-text" : "cube"}
-                size={22}
-                color={isTransactions ? "#0057FF" : "#00C853"}
+                name={isTransactions ? "document-text-outline" : "cube-outline"}
+                size={ICON_SIZE.md}
+                color={COLORS.textSecondary}
               />
             </View>
-            <View style={{ flex: 1, marginLeft: 14 }}>
-              <Text style={styles.title}>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={styles.title} accessibilityRole="header">
                 Export {isTransactions ? "Transactions" : "Inventory"}
               </Text>
               <Text style={styles.subtitle}>
                 {isTransactions
-                  ? "All buys, sells, profit & loss"
-                  : "Full inventory with cost, value & gain"}
+                  ? "All buys and sells with profit and loss"
+                  : "Every card with cost, value and gain"}
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={22} color="#888" />
-            </TouchableOpacity>
+            <IconButton icon="close" label="Close" onPress={onClose} color={COLORS.textSecondary} />
           </View>
 
           {/* Timeline */}
-          <Text style={styles.sectionLabel}>SELECT TIME PERIOD</Text>
+          <Text style={styles.sectionLabel}>Time period</Text>
 
           <ScrollView
             style={{ maxHeight: 320 }}
@@ -387,11 +388,13 @@ export function ExportModal({ visible, type, onClose }: ExportModalProps) {
             {suggestions.map((s) => {
               const active = selectedKey === s.key;
               return (
-                <TouchableOpacity
+                <Tappable
                   key={s.key}
                   style={[styles.timelineRow, active && styles.timelineRowActive]}
                   onPress={() => setSelectedKey(s.key)}
-                  activeOpacity={0.7}
+                  pressScale={0.98}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: active }}
                 >
                   <View style={[styles.radio, active && styles.radioActive]}>
                     {active && <View style={styles.radioDot} />}
@@ -404,42 +407,29 @@ export function ExportModal({ visible, type, onClose }: ExportModalProps) {
                       <Text style={styles.recommendedText}>Recommended</Text>
                     </View>
                   )}
-                </TouchableOpacity>
+                </Tappable>
               );
             })}
           </ScrollView>
 
           {/* Info */}
           <View style={styles.infoCard}>
-            <Ionicons name="information-circle" size={16} color="#0057FF" style={{ marginRight: 8, marginTop: 1 }} />
+            <Ionicons name="information-circle-outline" size={ICON_SIZE.sm} color={COLORS.textSecondary} style={{ marginRight: 8, marginTop: 2 }} />
             <Text style={styles.infoText}>
               {isTransactions
-                ? "CSV includes date, type, player, grade, price, cost, profit, profit %, payment method, and summary totals."
-                : "CSV includes player, year, set, grade, cost basis, market value, unrealized gain, gain %, status, and summary totals."}
+                ? "Includes date, type, player, grade, price, cost, profit, profit %, payment method and totals."
+                : "Includes player, year, set, grade, cost basis, market value, unrealized gain, gain %, status and totals."}
             </Text>
           </View>
 
           {/* Export Button */}
-          <TouchableOpacity
-            style={[
-              styles.exportBtn,
-              { backgroundColor: isTransactions ? "#0057FF" : "#00C853" },
-            ]}
+          <Button
+            label="Export as CSV"
+            variant="primary"
+            icon="download-outline"
             onPress={handleExport}
-            disabled={isExporting}
-            activeOpacity={0.85}
-          >
-            {isExporting ? (
-              <ActivityIndicator color="white" />
-            ) : (
-              <>
-                <Ionicons name="download-outline" size={20} color="white" style={{ marginRight: 8 }} />
-                <Text style={styles.exportBtnText}>
-                  Export as CSV
-                </Text>
-              </>
-            )}
-          </TouchableOpacity>
+            loading={isExporting}
+          />
         </View>
       </View>
     </Modal>
@@ -449,140 +439,115 @@ export function ExportModal({ visible, type, onClose }: ExportModalProps) {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.65)",
+    backgroundColor: "rgba(0,0,0,0.6)",
     justifyContent: "flex-end",
   },
   sheet: {
-    backgroundColor: "#111111",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: RADIUS.xl,
+    borderTopRightRadius: RADIUS.xl,
     paddingHorizontal: 20,
-    paddingBottom: Platform.OS === "ios" ? 40 : 24,
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderColor: COLORS.border,
     borderBottomWidth: 0,
   },
   handleBar: {
-    width: 40,
+    width: 36,
     height: 4,
-    backgroundColor: "#333",
-    borderRadius: 2,
+    backgroundColor: COLORS.border,
+    borderRadius: RADIUS.full,
     alignSelf: "center",
-    marginTop: 12,
-    marginBottom: 16,
+    marginTop: 8,
+    marginBottom: 12,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 20,
+    marginBottom: 16,
+    marginRight: -10,
   },
   iconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.surfaceRaised,
     alignItems: "center",
     justifyContent: "center",
   },
   title: {
-    color: "white",
-    fontSize: 18,
-    fontWeight: "800",
+    ...TYPE.title3,
+    color: COLORS.text,
   },
   subtitle: {
-    color: "#888",
-    fontSize: 13,
+    ...TYPE.footnote,
+    color: COLORS.textSecondary,
     marginTop: 2,
   },
-  closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "#1A1A1A",
-    alignItems: "center",
-    justifyContent: "center",
-  },
   sectionLabel: {
-    color: "#555",
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.5,
-    marginBottom: 12,
+    ...TYPE.overline,
+    color: COLORS.textMuted,
+    marginBottom: 8,
   },
   timelineRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    marginBottom: 4,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.md,
+    marginBottom: 2,
   },
   timelineRowActive: {
-    backgroundColor: "rgba(255,255,255,0.05)",
+    backgroundColor: COLORS.surfaceRaised,
   },
   radio: {
     width: 20,
     height: 20,
     borderRadius: 10,
     borderWidth: 2,
-    borderColor: "#333",
-    marginRight: 14,
+    borderColor: COLORS.border,
+    marginRight: 12,
     alignItems: "center",
     justifyContent: "center",
   },
   radioActive: {
-    borderColor: "#0057FF",
+    borderColor: COLORS.primary,
   },
   radioDot: {
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: "#0057FF",
+    backgroundColor: COLORS.primary,
   },
   timelineLabel: {
-    color: "#AAA",
-    fontSize: 15,
-    fontWeight: "600",
+    ...TYPE.callout,
+    color: COLORS.textSecondary,
     flex: 1,
   },
   timelineLabelActive: {
-    color: "white",
+    color: COLORS.text,
+    fontWeight: "600",
   },
   recommendedBadge: {
-    backgroundColor: "rgba(0,87,255,0.15)",
-    borderRadius: 6,
+    backgroundColor: "rgba(37,99,235,0.16)",
+    borderRadius: RADIUS.xs,
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 2,
   },
   recommendedText: {
-    color: "#0057FF",
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.5,
+    ...TYPE.caption,
+    color: COLORS.primaryText,
   },
   infoCard: {
     flexDirection: "row",
-    backgroundColor: "rgba(0,87,255,0.08)",
-    borderRadius: 12,
-    padding: 14,
-    marginTop: 16,
-    marginBottom: 20,
+    backgroundColor: COLORS.surfaceRaised,
+    borderRadius: RADIUS.md,
+    padding: 12,
+    marginTop: 12,
+    marginBottom: 16,
   },
   infoText: {
-    color: "#888",
-    fontSize: 12,
-    lineHeight: 18,
+    ...TYPE.footnote,
+    color: COLORS.textSecondary,
     flex: 1,
-  },
-  exportBtn: {
-    height: 56,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: "row",
-  },
-  exportBtnText: {
-    color: "white",
-    fontSize: 16,
-    fontWeight: "700",
   },
 });

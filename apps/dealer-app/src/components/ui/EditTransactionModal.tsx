@@ -2,20 +2,22 @@ import React, { useState, useEffect } from "react";
 import {
   Modal,
   View,
-  TouchableOpacity,
-  TouchableWithoutFeedback,
+  Text,
+  Pressable,
   StyleSheet,
   TextInput,
   ScrollView,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../lib/apiClient";
 import { useAuthStore } from "../../stores/authStore";
-import { COLORS, SPACING, RADIUS, SHADOWS } from "../../constants/theme";
-import { Typography } from "./Typography";
+import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../../constants/theme";
 import { Button } from "./Button";
+import { IconButton } from "./IconButton";
+import { Tappable } from "./Tappable";
 
 export interface TransactionToEdit {
   id: string;
@@ -36,6 +38,48 @@ interface EditTransactionModalProps {
 }
 
 import { PAYMENT_METHODS, TRANSACTION_CHANNELS } from "../../constants/transactionOptions";
+
+const TYPE_LABEL: Record<TransactionToEdit["type"], string> = {
+  buy: "purchase",
+  sell: "sale",
+  trade: "trade",
+  expense: "expense",
+};
+
+/** Selectable option chip: neutral, or blue tint + blue border when picked. */
+function OptionChip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  return (
+    <Tappable
+      onPress={onPress}
+      style={[styles.chip, selected && styles.chipActive]}
+      pressScale={0.96}
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+    >
+      <Text style={[styles.chipText, selected && styles.chipTextActive]}>{label}</Text>
+    </Tappable>
+  );
+}
+
+function FieldInput(props: React.ComponentProps<typeof TextInput>) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <TextInput
+      {...props}
+      placeholderTextColor={COLORS.textMuted}
+      selectionColor={COLORS.primaryText}
+      onFocus={(e) => {
+        setFocused(true);
+        props.onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        props.onBlur?.(e);
+      }}
+      style={[styles.input, focused && styles.inputFocused, props.style]}
+    />
+  );
+}
 
 export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   visible,
@@ -114,119 +158,106 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       animationType="fade"
       onRequestClose={onClose}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={styles.backdrop}>
-          <TouchableWithoutFeedback>
-            <View style={styles.modalCard}>
-              <View style={styles.headerRow}>
-                <Typography variant="h3" weight="800" color={COLORS.white}>
-                  Edit {transaction.type.toUpperCase()} Entry
-                </Typography>
-                <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-                  <Ionicons name="close" size={20} color={COLORS.zinc400} />
-                </TouchableOpacity>
-              </View>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" accessibilityRole="button">
+          <Pressable style={styles.modalCard} onPress={() => {}} accessible={false}>
+            <View style={styles.headerRow}>
+              <Text style={styles.title} accessibilityRole="header">
+                Edit {TYPE_LABEL[transaction.type] ?? "entry"}
+              </Text>
+              <IconButton
+                icon="close"
+                label="Close"
+                onPress={onClose}
+                color={COLORS.textSecondary}
+                size={ICON_SIZE.md}
+              />
+            </View>
 
-              <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={false}>
-                {/* Title / Description */}
-                <Typography variant="label" color={COLORS.zinc400} style={styles.fieldLabel}>
-                  {isExpense ? "CATEGORY / NOTE" : "PLAYER / CARD NAME"}
-                </Typography>
-                <TextInput
-                  style={styles.input}
-                  value={title}
-                  onChangeText={setTitle}
-                  placeholder="e.g. Luka Doncic PSA 10"
-                  placeholderTextColor={COLORS.zinc600}
-                />
+            <ScrollView
+              style={{ maxHeight: 420 }}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {/* Title / Description */}
+              <Text style={[styles.fieldLabel, { marginTop: 4 }]}>
+                {isExpense ? "Category or note" : "Player or card"}
+              </Text>
+              <FieldInput
+                value={title}
+                onChangeText={setTitle}
+                placeholder={isExpense ? "e.g. Table fee" : "e.g. Luka Doncic PSA 10"}
+                accessibilityLabel={isExpense ? "Category or note" : "Player or card"}
+              />
 
-                {/* Amount */}
-                <Typography variant="label" color={COLORS.zinc400} style={styles.fieldLabel}>
-                  AMOUNT ($)
-                </Typography>
-                <TextInput
-                  style={styles.input}
+              {/* Amount */}
+              <Text style={styles.fieldLabel}>Amount</Text>
+              <View>
+                <View pointerEvents="none" style={styles.currencyPrefix}>
+                  <Text style={styles.currencyText}>$</Text>
+                </View>
+                <FieldInput
                   value={amount}
                   onChangeText={setAmount}
                   keyboardType="numeric"
                   placeholder="0.00"
-                  placeholderTextColor={COLORS.zinc600}
-                />
-
-                {!isExpense && (
-                  <>
-                    {/* Payment Method */}
-                    <Typography variant="label" color={COLORS.zinc400} style={styles.fieldLabel}>
-                      PAYMENT METHOD
-                    </Typography>
-                    <View style={styles.chipRow}>
-                      {PAYMENT_METHODS.map((pm) => (
-                        <TouchableOpacity
-                          key={pm.key}
-                          onPress={() => setPaymentMethod(pm.key)}
-                          style={[
-                            styles.chip,
-                            paymentMethod === pm.key && styles.chipActive,
-                          ]}
-                        >
-                          <Typography
-                            variant="caption"
-                            weight="700"
-                            color={paymentMethod === pm.key ? COLORS.white : COLORS.zinc400}
-                          >
-                            {pm.label}
-                          </Typography>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-
-                    {/* Sales Channel */}
-                    <Typography variant="label" color={COLORS.zinc400} style={styles.fieldLabel}>
-                      WHERE / CHANNEL
-                    </Typography>
-                    <View style={styles.chipRow}>
-                      {TRANSACTION_CHANNELS.map((ch) => (
-                        <TouchableOpacity
-                          key={ch.key}
-                          onPress={() => setChannel(ch.key)}
-                          style={[
-                            styles.chip,
-                            channel === ch.key && styles.chipActive,
-                          ]}
-                        >
-                          <Typography
-                            variant="caption"
-                            weight="700"
-                            color={channel === ch.key ? COLORS.white : COLORS.zinc400}
-                          >
-                            {ch.label}
-                          </Typography>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  </>
-                )}
-              </ScrollView>
-
-              <View style={styles.actionsRow}>
-                <Button
-                  label="Cancel"
-                  variant="outline"
-                  onPress={onClose}
-                  style={{ flex: 1 }}
-                />
-                <Button
-                  label={isSaving ? "Saving..." : "Save Changes"}
-                  variant="primary"
-                  onPress={handleSave}
-                  disabled={isSaving}
-                  style={{ flex: 1 }}
+                  accessibilityLabel="Amount in dollars"
+                  style={{ paddingLeft: 30, fontVariant: ["tabular-nums"] }}
                 />
               </View>
+
+              {!isExpense && (
+                <>
+                  {/* Payment Method */}
+                  <Text style={styles.fieldLabel}>Payment method</Text>
+                  <View style={styles.chipRow}>
+                    {PAYMENT_METHODS.map((pm) => (
+                      <OptionChip
+                        key={pm.key}
+                        label={pm.label}
+                        selected={paymentMethod === pm.key}
+                        onPress={() => setPaymentMethod(pm.key)}
+                      />
+                    ))}
+                  </View>
+
+                  {/* Sales Channel */}
+                  <Text style={styles.fieldLabel}>Where</Text>
+                  <View style={styles.chipRow}>
+                    {TRANSACTION_CHANNELS.map((ch) => (
+                      <OptionChip
+                        key={ch.key}
+                        label={ch.label}
+                        selected={channel === ch.key}
+                        onPress={() => setChannel(ch.key)}
+                      />
+                    ))}
+                  </View>
+                </>
+              )}
+            </ScrollView>
+
+            <View style={styles.actionsRow}>
+              <Button
+                label="Cancel"
+                variant="secondary"
+                onPress={onClose}
+                style={{ flex: 1 }}
+              />
+              <Button
+                label="Save Changes"
+                variant="primary"
+                onPress={handleSave}
+                loading={isSaving}
+                style={{ flex: 1 }}
+              />
             </View>
-          </TouchableWithoutFeedback>
-        </View>
-      </TouchableWithoutFeedback>
+          </Pressable>
+        </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -234,63 +265,95 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.75)",
+    backgroundColor: "rgba(0,0,0,0.6)",
     justifyContent: "center",
     alignItems: "center",
+    padding: 20,
   },
   modalCard: {
-    width: "88%",
+    width: "100%",
+    maxWidth: 440,
     backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.lg,
-    padding: SPACING.lg,
+    borderRadius: RADIUS.xl,
+    paddingTop: 12,
+    paddingHorizontal: 20,
+    paddingBottom: 20,
     borderWidth: 1,
     borderColor: COLORS.border,
-    ...SHADOWS.lg,
   },
   headerRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: SPACING.md,
+    marginBottom: 4,
+    marginRight: -10,
   },
-  closeBtn: {
-    padding: 4,
+  title: {
+    ...TYPE.title3,
+    color: COLORS.text,
+    flexShrink: 1,
   },
   fieldLabel: {
-    marginTop: SPACING.md,
-    marginBottom: SPACING.xs,
-    fontSize: 10,
-    letterSpacing: 1.2,
+    ...TYPE.overline,
+    color: COLORS.textMuted,
+    marginTop: 16,
+    marginBottom: 8,
   },
   input: {
+    height: 48,
     backgroundColor: COLORS.background,
-    color: COLORS.white,
-    padding: SPACING.md,
-    borderRadius: RADIUS.sm,
+    color: COLORS.text,
+    paddingHorizontal: 14,
+    paddingVertical: 0,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    fontSize: 14,
+    fontSize: 16,
+  },
+  inputFocused: {
+    borderColor: COLORS.textSecondary,
+  },
+  currencyPrefix: {
+    position: "absolute",
+    left: 14,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
+    zIndex: 1,
+  },
+  currencyText: {
+    fontSize: 16,
+    color: COLORS.textMuted,
   },
   chipRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: SPACING.xs,
+    gap: 8,
   },
   chip: {
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 6,
+    minHeight: 36,
+    justifyContent: "center",
+    paddingHorizontal: 12,
     borderRadius: RADIUS.sm,
     backgroundColor: COLORS.background,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
   chipActive: {
-    backgroundColor: COLORS.primary,
+    backgroundColor: "rgba(37,99,235,0.16)",
     borderColor: COLORS.primary,
+  },
+  chipText: {
+    ...TYPE.footnote,
+    fontWeight: "600",
+    color: COLORS.textSecondary,
+  },
+  chipTextActive: {
+    color: COLORS.text,
   },
   actionsRow: {
     flexDirection: "row",
-    gap: SPACING.md,
-    marginTop: SPACING.xl,
+    gap: 12,
+    marginTop: 24,
   },
 });

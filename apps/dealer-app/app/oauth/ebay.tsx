@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import { View, ActivityIndicator } from 'react-native';
 
+import { COLORS } from "../../src/constants/theme";
 export default function EbayOAuthCallback() {
   const router = useRouter();
 
@@ -16,8 +17,8 @@ export default function EbayOAuthCallback() {
   }, [router]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center' }}>
-      <ActivityIndicator color="#0057FF" size="large" />
+    <View style={{ flex: 1, backgroundColor: COLORS.background, justifyContent: 'center', alignItems: 'center' }}>
+      <ActivityIndicator color={COLORS.primaryText} size="large" />
     </View>
   );
 }

@@ -1,26 +1,40 @@
 import {
   View,
+  Text,
   ScrollView,
   TextInput,
+  TextInputProps,
   StyleSheet,
+  StyleProp,
+  ViewStyle,
   Alert,
-  TouchableOpacity,
   Image,
   ActivityIndicator,
   Modal,
   RefreshControl,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useState, useMemo, useEffect, useCallback } from "react";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system";
 import * as ImageManipulator from "expo-image-manipulator";
-import { Typography } from "../../src/components/ui/Typography";
 import { Button } from "../../src/components/ui/Button";
-import { Surface } from "../../src/components/ui/Surface";
-import { COLORS, SPACING, RADIUS } from "../../src/constants/theme";
+import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { IconButton } from "../../src/components/ui/IconButton";
+import { CardThumb } from "../../src/components/ui/CardThumb";
+import { GradeBadge } from "../../src/components/ui/GradeBadge";
+import { SectionLabel } from "../../src/components/ui/SectionLabel";
+import { EmptyState } from "../../src/components/ui/EmptyState";
+import { FadeInView } from "../../src/components/ui/FadeInView";
+import { SkeletonRow } from "../../src/components/ui/Skeleton";
+import { COLORS, SPACING, RADIUS, TYPE, ICON_SIZE } from "../../src/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
+import { haptics } from "../../src/lib/haptics";
+import { formatMoney } from "../../src/utils/format";
 
 import { useActiveDailyLog } from "../../src/hooks/useDashboard";
 import { useInventory, QUERY_KEYS } from "../../src/hooks/useCardScan";
@@ -28,11 +42,12 @@ import { cardService } from "../../src/services/cardService";
 import { getGradeConfig } from "../(tabs)/inventory";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "../../src/stores/authStore";
-import { ActiveLogIndicator } from "../../src/components/ActiveLogIndicator";
 import { apiClient } from "../../src/lib/apiClient";
 import NetInfo from "@react-native-community/netinfo";
 import { useSyncStore } from "../../src/stores/syncStore";
 import Toast from "react-native-toast-message";
+
+type IconName = keyof typeof Ionicons.glyphMap;
 
 function calcMedian(items: any[]): number {
   if (!items.length) return 0;
@@ -71,27 +86,128 @@ interface ReceivedCardConfig {
   variantId?: string;
 }
 
-const PAYMENT_METHODS = [
-  { id: "trade", label: "Trade" },
-  { id: "cash", label: "Cash" },
-  { id: "zelle", label: "Zelle" },
-  { id: "venmo", label: "Venmo" },
-  { id: "paypal", label: "PayPal" },
-  { id: "credit_card", label: "Card" },
+const PAYMENT_METHODS: { id: string; label: string; icon: IconName }[] = [
+  { id: "trade", label: "Trade", icon: "swap-horizontal-outline" },
+  { id: "cash", label: "Cash", icon: "cash-outline" },
+  { id: "zelle", label: "Zelle", icon: "card-outline" },
+  { id: "venmo", label: "Venmo", icon: "wallet-outline" },
+  { id: "paypal", label: "PayPal", icon: "logo-paypal" },
+  { id: "credit_card", label: "Card", icon: "card-outline" },
 ];
 
-const CHANNELS = [
-  { id: "card_show", label: "Card Show" },
-  { id: "shop", label: "Shop" },
-  { id: "online", label: "Online" },
-  { id: "local_deal", label: "Local Deal" },
-  { id: "other", label: "Other" },
+const CHANNELS: { id: string; label: string; icon: IconName }[] = [
+  { id: "card_show", label: "Card show", icon: "people-outline" },
+  { id: "shop", label: "Shop", icon: "storefront-outline" },
+  { id: "online", label: "Online", icon: "globe-outline" },
+  { id: "local_deal", label: "Local deal", icon: "location-outline" },
+  { id: "other", label: "Other", icon: "ellipsis-horizontal" },
 ];
 
 const GRADE_COMPANIES = ["PSA", "BGS", "SGC", "CGC", "RAW"];
 
+/** One calm line saying which daily log the trade will land in. */
+function LogPill() {
+  const router = useRouter();
+  const { data: activeLog, isLoading } = useActiveDailyLog();
+  if (isLoading) return null;
+
+  if (activeLog) {
+    return (
+      <View style={styles.logPill} accessibilityLabel={`Logging to ${activeLog.name}`}>
+        <View style={[styles.logDot, { backgroundColor: COLORS.success }]} />
+        <Text style={styles.logText} numberOfLines={1}>
+          Logging to <Text style={styles.logName}>{activeLog.name}</Text>
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <Tappable
+      style={styles.logPill}
+      onPress={() => router.replace("/(tabs)")}
+      accessibilityLabel="No daily log open. Open a log"
+    >
+      <View style={[styles.logDot, { backgroundColor: COLORS.warning }]} />
+      <Text style={styles.logText} numberOfLines={1}>
+        No daily log open
+      </Text>
+      <Text style={styles.logAction}>Open log</Text>
+    </Tappable>
+  );
+}
+
+/** A 48pt selectable chip; selected uses the blue "selected" treatment. */
+function SelectChip({
+  label,
+  icon,
+  selected,
+  onPress,
+}: {
+  label: string;
+  icon?: IconName;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Tappable
+      onPress={onPress}
+      pressScale={0.96}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+      accessibilityLabel={label}
+      style={[styles.chip, selected && styles.chipSelected]}
+    >
+      {icon && <Ionicons name={icon} size={ICON_SIZE.md} color={selected ? COLORS.text : COLORS.textSecondary} />}
+      <Text style={[styles.chipText, selected && styles.chipTextSelected]} numberOfLines={1}>
+        {label}
+      </Text>
+    </Tappable>
+  );
+}
+
+/** A 48pt money field with a "$" prefix. */
+function MoneyInput({
+  label,
+  containerStyle,
+  raised,
+  ...inputProps
+}: { label: string; containerStyle?: StyleProp<ViewStyle>; raised?: boolean } & Omit<TextInputProps, "style">) {
+  return (
+    <View style={[styles.moneyField, raised && styles.moneyFieldRaised, containerStyle]}>
+      <Text style={styles.moneyPrefix}>$</Text>
+      <TextInput
+        style={styles.moneyInput}
+        placeholderTextColor={COLORS.textMuted}
+        accessibilityLabel={label}
+        {...inputProps}
+      />
+    </View>
+  );
+}
+
+/** Labelled text field used in the review sheet. */
+function Field({
+  label,
+  containerStyle,
+  ...inputProps
+}: { label: string; containerStyle?: StyleProp<ViewStyle> } & Omit<TextInputProps, "style">) {
+  return (
+    <View style={[{ flex: 1 }, containerStyle]}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <TextInput
+        style={styles.modalInput}
+        placeholderTextColor={COLORS.textMuted}
+        accessibilityLabel={label}
+        {...inputProps}
+      />
+    </View>
+  );
+}
+
 export default function TradeScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const userId = useAuthStore((s) => s.user?.id ?? "");
   const { data: activeLog } = useActiveDailyLog();
@@ -210,13 +326,15 @@ export default function TradeScreen() {
         variantId: scanRes.variantId,
       });
 
+      haptics.success();
       Toast.show({
         type: "success",
-        text1: "Card Extracted by RSL Vision!",
-        text2: "Review & edit card details before fetching comps.",
+        text1: "Card found",
+        text2: "Check the details, then add it.",
       });
     } catch (err: any) {
-      Alert.alert("Scan Failed", err.message || "Could not identify card. Try again.");
+      haptics.error();
+      Alert.alert("Scan failed", err.message || "Could not identify the card. Try a clearer photo.");
     } finally {
       setIsScanningPhoto(false);
     }
@@ -246,7 +364,7 @@ export default function TradeScreen() {
         : await ImagePicker.requestMediaLibraryPermissionsAsync();
 
       if (!permission.granted) {
-        Alert.alert("Permission Required", `Please allow ${useCamera ? "camera" : "photo library"} access to scan cards.`);
+        Alert.alert("Allow access", `Allow ${useCamera ? "camera" : "photo library"} access to scan cards.`);
         return;
       }
 
@@ -268,7 +386,8 @@ export default function TradeScreen() {
         await processCapturedPhoto(result.assets[0].uri);
       }
     } catch (err: any) {
-      Alert.alert("Scan Failed", err.message || "Could not launch camera/gallery.");
+      haptics.error();
+      Alert.alert("Scan failed", err.message || "Could not open the camera or photo library.");
     }
   };
 
@@ -367,10 +486,11 @@ export default function TradeScreen() {
     setReceivedCards((prev) => [...prev, newCard]);
     setScannedModalData(null);
     setIsConfirmingScannedCard(false);
+    haptics.success();
     Toast.show({
       type: "success",
-      text1: "Card Added to Received List!",
-      text2: `${playerName} (${gradeKey.replace("_", " ")}) — Median $${median.toFixed(2)}`,
+      text1: "Card added",
+      text2: median > 0 ? `${playerName || "Card"} · median ${formatMoney(median)}` : `${playerName || "Card"} · no recent sales found`,
     });
   };
 
@@ -386,22 +506,25 @@ export default function TradeScreen() {
 
   const handleSubmit = () => {
     if (selectedInventoryIds.length === 0) {
-      Alert.alert("Cards Given Required", "Please select at least 1 card from your inventory to give in trade.");
+      haptics.warning();
+      Alert.alert("Pick a card to give", "Select at least one card from your inventory.");
       return;
     }
 
     if (receivedCards.length === 0) {
-      Alert.alert("Cards Received Required", "Please scan a card photo to add cards received.");
+      haptics.warning();
+      Alert.alert("Add a card you're getting", "Scan or upload a photo of the card you're receiving.");
       return;
     }
 
     if (!activeLog) {
+      haptics.warning();
       Alert.alert(
-        "No Active Daily Log",
-        "You are about to record this trade outside of an active daily log. Would you like to proceed or open a daily log first?",
+        "No active daily log",
+        "This trade will be recorded outside a daily log. Record it anyway, or open a daily log first?",
         [
-          { text: "Open Daily Log", onPress: () => router.push("/(tabs)/") },
-          { text: "Proceed Anyway", onPress: () => processSubmit() },
+          { text: "Open daily log", onPress: () => router.push("/(tabs)/") },
+          { text: "Record anyway", onPress: () => processSubmit() },
         ]
       );
     } else {
@@ -455,7 +578,8 @@ export default function TradeScreen() {
       const state = await NetInfo.fetch();
       if (!state.isConnected) {
         useSyncStore.getState().addPendingTransaction("trade", payload);
-        Alert.alert("Saved Offline", "Pending Sync — trade transaction will sync when online.", [
+        haptics.success();
+        Alert.alert("Saved offline", "This trade will sync when you're back online.", [
           { text: "OK", onPress: () => router.back() },
         ]);
         return;
@@ -464,11 +588,13 @@ export default function TradeScreen() {
       await apiClient.post("/v1/transactions/trade", payload);
       await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.inventory(userId) });
 
-      Alert.alert("Trade Recorded", `Trade recorded successfully! ${selectedItems.length} card(s) given, ${receivedCards.length} card(s) received and stored in Inventory.`, [
+      haptics.success();
+      Alert.alert("Trade recorded", `${selectedItems.length} ${selectedItems.length === 1 ? "card" : "cards"} given, ${receivedCards.length} received. The new cards are in your inventory.`, [
         { text: "OK", onPress: () => router.back() },
       ]);
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Failed to record trade. Please try again.");
+      haptics.error();
+      Alert.alert("Trade not recorded", e?.message || "Could not record the trade. Try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -481,601 +607,538 @@ export default function TradeScreen() {
     setRefreshing(false);
   }, [queryClient]);
 
+  const cashValue = parseFloat(cashDifference);
+  const cashHint =
+    !cashDifference.trim() || !Number.isFinite(cashValue) || cashValue === 0
+      ? { text: "Positive if you pay cash, negative if you receive cash.", color: COLORS.textMuted }
+      : cashValue > 0
+        ? { text: `You pay ${formatMoney(cashValue)}`, color: COLORS.dangerText }
+        : { text: `You receive ${formatMoney(Math.abs(cashValue))}`, color: COLORS.success };
+
+  const hasTradeSummary = selectedInventoryIds.length > 0 || receivedCards.length > 0;
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Button label="Back" variant="outline" onPress={() => router.back()} size="sm" />
-        <Typography variant="h2" weight="800">Record Trade</Typography>
-        <View style={{ width: 60 }} />
-      </View>
-
-      <ActiveLogIndicator />
-
-      <ScrollView
-        contentContainerStyle={{ padding: SPACING.lg, paddingBottom: 140 }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={COLORS.primary}
-            colors={[COLORS.primary]}
-          />
-        }
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }} edges={["top", "left", "right"]}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        // The bottom bar already pads for the home indicator, which the keyboard covers.
+        keyboardVerticalOffset={-insets.bottom}
       >
-        {/* SECTION 1: CARDS GIVEN */}
-        <View style={{ marginBottom: SPACING.xs }}>
-          <Typography variant="label" color={COLORS.zinc400} style={{ letterSpacing: 1, marginBottom: 6 }}>
-            1. CARDS GIVEN (SELECT FROM INVENTORY)
-          </Typography>
+        <ScreenHeader title="Record trade" leading="back" />
 
-          {selectedInventoryIds.length > 0 && (
-            <View style={styles.selectedPillBar}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Ionicons name="card-outline" size={15} color="#0057FF" />
-                <Typography variant="caption" weight="700" color={COLORS.zinc300}>
-                  Total Value: <Typography variant="caption" weight="800" color="#00C853">${totalGivenValue.toFixed(2)}</Typography>
-                </Typography>
-              </View>
-              <View style={styles.selectedPillBadge}>
-                <Typography variant="caption" weight="800" color="#FFFFFF" style={{ fontSize: 11 }}>
-                  {selectedInventoryIds.length} {selectedInventoryIds.length === 1 ? "Card" : "Cards"} Selected
-                </Typography>
-              </View>
-            </View>
-          )}
-        </View>
+        <LogPill />
 
-        {/* Search Inventory Input */}
-        <Surface variant="elevated" padding="none" style={{ marginBottom: SPACING.sm }}>
-          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: SPACING.md }}>
-            <Ionicons name="search-outline" size={16} color={COLORS.zinc500} />
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={COLORS.primary}
+              colors={[COLORS.primary]}
+            />
+          }
+        >
+          {/* SECTION 1: CARDS GIVEN */}
+          <SectionLabel
+            action={
+              selectedInventoryIds.length > 0 ? (
+                <Text style={styles.sectionMeta}>
+                  {selectedInventoryIds.length} selected · {formatMoney(totalGivenValue)}
+                </Text>
+              ) : undefined
+            }
+          >
+            Cards you give
+          </SectionLabel>
+
+          {/* Search Inventory Input */}
+          <View style={styles.searchRow}>
+            <Ionicons name="search-outline" size={ICON_SIZE.md} color={COLORS.textMuted} />
             <TextInput
-              style={[styles.input, { flex: 1 }]}
-              placeholder="Search inventory by player or set..."
-              placeholderTextColor={COLORS.zinc500}
+              style={styles.searchInput}
+              placeholder="Search your inventory"
+              placeholderTextColor={COLORS.textMuted}
               value={searchQuery}
               onChangeText={setSearchQuery}
+              autoCorrect={false}
+              returnKeyType="search"
+              accessibilityLabel="Search your inventory"
             />
             {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery("")}>
-                <Ionicons name="close-circle" size={16} color={COLORS.zinc500} />
-              </TouchableOpacity>
+              <IconButton
+                icon="close-circle"
+                label="Clear search"
+                size={ICON_SIZE.md}
+                color={COLORS.textMuted}
+                onPress={() => setSearchQuery("")}
+              />
             )}
           </View>
-        </Surface>
 
-        {/* Inventory Cards List */}
-        <Surface variant="elevated" padding="none" style={styles.inventoryContainer}>
-          {isLoadingInventory ? (
-            <View style={{ padding: SPACING.xl, alignItems: "center" }}>
-              <ActivityIndicator color="#0057FF" />
-            </View>
-          ) : filteredInventory.length === 0 ? (
-            <View style={{ padding: SPACING.xl, alignItems: "center" }}>
-              <Typography variant="caption" color={COLORS.zinc500}>
-                {searchQuery ? "No matching inventory cards found." : "No available unlisted inventory cards found."}
-              </Typography>
-            </View>
-          ) : (
-            <ScrollView style={{ maxHeight: 220 }} nestedScrollEnabled showsVerticalScrollIndicator>
-              {filteredInventory.map((item: any) => {
-                const isSelected = selectedInventoryIds.includes(item.id);
-                const gradeCfg = getGradeConfig(item.grade_key, item);
-                const mktVal = parseFloat(item.current_market_value || "0");
+          {/* Inventory Cards List */}
+          <View style={styles.inventoryContainer}>
+            {isLoadingInventory ? (
+              <View style={{ paddingHorizontal: SPACING.md }}>
+                <SkeletonRow />
+                <SkeletonRow />
+                <SkeletonRow />
+              </View>
+            ) : filteredInventory.length === 0 ? (
+              searchQuery ? (
+                <EmptyState icon="search-outline" title="No matches" message="Try a different player or set." />
+              ) : (
+                <EmptyState
+                  icon="albums-outline"
+                  title="No cards to trade"
+                  message="Unlisted cards from your inventory show up here."
+                />
+              )
+            ) : (
+              <ScrollView style={{ maxHeight: 288 }} nestedScrollEnabled showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">
+                {filteredInventory.map((item: any, index: number) => {
+                  const isSelected = selectedInventoryIds.includes(item.id);
+                  const gradeCfg = getGradeConfig(item.grade_key, item);
+                  const mktVal = parseFloat(item.current_market_value || "0");
+                  const meta = [item.year, item.set_name, item.variation !== "Base" ? item.variation : null]
+                    .filter(Boolean)
+                    .join(" · ");
+
+                  return (
+                    <FadeInView key={item.id} index={index}>
+                      <Tappable
+                        onPress={() => toggleSelectCard(item.id)}
+                        pressScale={0.98}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: isSelected }}
+                        accessibilityLabel={`${item.player_name}, ${gradeCfg.label}, ${formatMoney(mktVal)}`}
+                        style={[styles.inventoryRow, isSelected && styles.inventoryRowSelected]}
+                      >
+                        <View style={styles.checkboxHit}>
+                          <Ionicons
+                            name={isSelected ? "checkbox" : "square-outline"}
+                            size={ICON_SIZE.lg}
+                            color={isSelected ? COLORS.primaryText : COLORS.textMuted}
+                          />
+                        </View>
+
+                        <CardThumb uri={item.photos?.[0]} width={36} />
+
+                        <View style={styles.rowBody}>
+                          <Text style={styles.rowName} numberOfLines={1}>
+                            {item.player_name}
+                          </Text>
+                          {!!meta && (
+                            <Text style={styles.rowMeta} numberOfLines={1}>
+                              {meta}
+                            </Text>
+                          )}
+                        </View>
+
+                        <View style={styles.rowRight}>
+                          <GradeBadge grade={gradeCfg.label} />
+                          <Text style={styles.rowPrice}>{formatMoney(mktVal)}</Text>
+                        </View>
+                      </Tappable>
+                    </FadeInView>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+
+          {/* SECTION 2: CARDS RECEIVED (SCAN PHOTO OR UPLOAD) */}
+          <SectionLabel>Cards you receive</SectionLabel>
+
+          {receivedCards.length === 0 && !isScanningPhoto && (
+            <Text style={styles.helper}>Scan or upload a photo of each card you're getting.</Text>
+          )}
+
+          {/* Scan / Upload Action Bar */}
+          <View style={styles.scanActions}>
+            <Button
+              label="Scan card"
+              icon="camera-outline"
+              variant="secondary"
+              onPress={() => handleScanCardReceived(true)}
+              disabled={isScanningPhoto}
+              style={{ flex: 1 }}
+            />
+            <Button
+              label="Upload photo"
+              icon="images-outline"
+              variant="secondary"
+              onPress={() => handleScanCardReceived(false)}
+              disabled={isScanningPhoto}
+              style={{ flex: 1 }}
+            />
+          </View>
+
+          {isScanningPhoto && (
+            <FadeInView style={styles.scanningBanner}>
+              <ActivityIndicator size="small" color={COLORS.primaryText} />
+              <Text style={styles.scanningText}>Identifying card…</Text>
+            </FadeInView>
+          )}
+
+          {/* Parsed / Scanned Received Cards */}
+          {receivedCards.length > 0 && (
+            <View style={{ marginTop: SPACING.md, gap: 12 }}>
+              {receivedCards.map((card) => {
+                const meta = [
+                  card.year,
+                  card.setName,
+                  card.variation && card.variation !== "Base" ? card.variation : null,
+                  card.cardNumber ? `#${card.cardNumber}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                const grade = card.gradeKey === "RAW" ? "Raw" : `${card.gradeCompany} ${card.gradeValue}`;
 
                 return (
-                  <TouchableOpacity
-                    key={item.id}
-                    activeOpacity={0.7}
-                    onPress={() => toggleSelectCard(item.id)}
-                    style={[
-                      styles.inventoryRow,
-                      isSelected && styles.inventoryRowSelected,
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.checkbox,
-                        isSelected && styles.checkboxSelected,
-                      ]}
-                    >
-                      {isSelected && <Ionicons name="checkmark" size={14} color="#FFF" />}
-                    </View>
+                  <FadeInView key={card.id} style={styles.receivedCardBox}>
+                    <View style={styles.receivedHeader}>
+                      <CardThumb uri={card.photoUri} width={44} />
 
-                    <View style={styles.thumb}>
-                      {item.photos?.[0] ? (
-                        <Image source={{ uri: item.photos[0] }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-                      ) : (
-                        <Typography variant="caption" weight="800" color={COLORS.zinc500}>
-                          {(item.player_name ?? "?").slice(0, 2).toUpperCase()}
-                        </Typography>
-                      )}
-                    </View>
-
-                    <View style={{ flex: 1, marginLeft: SPACING.sm, paddingRight: SPACING.xs }}>
-                      <Typography variant="body" weight="700" numberOfLines={1}>
-                        {item.player_name}
-                      </Typography>
-                      <Typography variant="caption" color={COLORS.zinc500} numberOfLines={1}>
-                        {[item.year, item.set_name, item.variation !== "Base" ? item.variation : null].filter(Boolean).join(" · ")}
-                      </Typography>
-                    </View>
-
-                    <View style={{ alignItems: "flex-end", justifyContent: "center", minWidth: 64, gap: 3 }}>
-                      <View style={[styles.gradeBadge, { backgroundColor: gradeCfg.bg }]}>
-                        <Typography variant="label" color={gradeCfg.color} style={{ fontSize: 9, fontWeight: "800" }}>
-                          {gradeCfg.label}
-                        </Typography>
+                      <View style={styles.rowBody}>
+                        <Text style={styles.rowName} numberOfLines={1}>
+                          {card.playerName}
+                        </Text>
+                        {!!meta && (
+                          <Text style={styles.rowMeta} numberOfLines={1}>
+                            {meta}
+                          </Text>
+                        )}
+                        <View style={styles.receivedBadgeLine}>
+                          <GradeBadge grade={grade} />
+                          {card.certNumber ? (
+                            <Text style={styles.certText} numberOfLines={1}>
+                              Cert {card.certNumber}
+                              {card.autoGrade ? ` · Auto ${card.autoGrade}` : ""}
+                            </Text>
+                          ) : null}
+                        </View>
                       </View>
-                      <Typography variant="caption" weight="700" color={COLORS.white}>
-                        ${mktVal.toFixed(2)}
-                      </Typography>
+
+                      <IconButton
+                        icon="close"
+                        label={`Remove ${card.playerName}`}
+                        size={ICON_SIZE.md}
+                        color={COLORS.textMuted}
+                        onPress={() => removeReceivedCard(card.id)}
+                      />
                     </View>
-                  </TouchableOpacity>
+
+                    {/* Comps summary */}
+                    <View style={styles.compsSummaryRow}>
+                      <Ionicons name="stats-chart-outline" size={ICON_SIZE.sm} color={COLORS.primaryText} />
+                      <Text style={styles.compLabel}>Median comp</Text>
+                      <Text style={styles.compValue}>
+                        {card.medianComp > 0 ? formatMoney(card.medianComp) : "No recent sales"}
+                      </Text>
+                      <Text style={styles.compCount} numberOfLines={1}>
+                        {card.ebaySalesCount} eBay · {card.myslabsSalesCount} MySlabs
+                      </Text>
+                    </View>
+
+                    {/* Price Inputs: Cost Basis & Target Price */}
+                    <View style={styles.receivedInputs}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.fieldLabel}>Your cost</Text>
+                        <MoneyInput
+                          label={`Your cost for ${card.playerName}`}
+                          raised
+                          keyboardType="decimal-pad"
+                          placeholder="0.00"
+                          value={card.costBasis}
+                          onChangeText={(v) => updateReceivedCard(card.id, "costBasis", v)}
+                        />
+                      </View>
+
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.fieldLabel}>Market value</Text>
+                        <MoneyInput
+                          label={`Market value for ${card.playerName}`}
+                          raised
+                          keyboardType="decimal-pad"
+                          placeholder="0.00"
+                          value={card.targetPrice}
+                          onChangeText={(v) => updateReceivedCard(card.id, "targetPrice", v)}
+                        />
+                      </View>
+                    </View>
+                  </FadeInView>
                 );
               })}
-            </ScrollView>
+            </View>
           )}
-        </Surface>
 
-        {/* SECTION 2: CARDS RECEIVED (SCAN PHOTO OR UPLOAD) */}
-        <Typography variant="label" color={COLORS.zinc400} style={{ marginTop: SPACING.xl, marginBottom: SPACING.xs, letterSpacing: 1 }}>
-          2. CARDS RECEIVED (SCAN PHOTO OR UPLOAD)
-        </Typography>
-
-        {/* Scan / Upload Action Bar */}
-        <View style={{ flexDirection: "row", gap: 10, marginBottom: 12 }}>
-          <TouchableOpacity
-            onPress={() => handleScanCardReceived(true)}
-            disabled={isScanningPhoto}
-            style={[styles.scanActionBtn, { backgroundColor: "#1A1A1A", borderColor: "#FFD700" }]}
-          >
-            <Ionicons name="camera-outline" size={18} color="#FFD700" />
-            <Typography variant="caption" weight="700" color="#FFFFFF" style={{ fontSize: 12 }}>
-              Scan Card (Camera)
-            </Typography>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => handleScanCardReceived(false)}
-            disabled={isScanningPhoto}
-            style={[styles.scanActionBtn, { backgroundColor: "#1A1A1A", borderColor: "#0057FF" }]}
-          >
-            <Ionicons name="images-outline" size={18} color="#0057FF" />
-            <Typography variant="caption" weight="700" color="#FFFFFF" style={{ fontSize: 12 }}>
-              Upload Photo
-            </Typography>
-          </TouchableOpacity>
-        </View>
-
-        {isScanningPhoto && (
-          <View style={styles.scanningBanner}>
-            <ActivityIndicator size="small" color="#0057FF" />
-            <Typography variant="caption" weight="700" color="#0057FF">
-              RSL AI Vision scanning card image...
-            </Typography>
-          </View>
-        )}
-
-        {/* Parsed / Scanned Received Cards Cards */}
-        {receivedCards.length > 0 && (
-          <View style={{ marginTop: SPACING.md, gap: 12 }}>
-            {receivedCards.map((card, idx) => (
-              <Surface key={card.id} variant="elevated" padding="md" style={styles.receivedCardBox}>
-                <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 8 }}>
-                  {card.photoUri ? (
-                    <Image source={{ uri: card.photoUri }} style={styles.receivedThumb} resizeMode="cover" />
-                  ) : (
-                    <View style={styles.receivedThumbPlaceholder}>
-                      <Ionicons name="card-outline" size={18} color={COLORS.zinc500} />
-                    </View>
-                  )}
-
-                  <View style={{ flex: 1, paddingRight: 8 }}>
-                    <Typography variant="body" weight="800" color="#FFF" numberOfLines={1}>
-                      {card.playerName}
-                    </Typography>
-                    <Typography variant="caption" color={COLORS.zinc500} numberOfLines={1}>
-                      {[card.year, card.setName, card.variation && card.variation !== "Base" ? card.variation : null, card.cardNumber ? `#${card.cardNumber}` : null].filter(Boolean).join(" · ")}
-                    </Typography>
-                    {card.certNumber ? (
-                      <Typography variant="caption" color={COLORS.zinc400} style={{ fontSize: 10, marginTop: 1 }}>
-                        Cert: {card.certNumber} {card.autoGrade ? `· Auto ${card.autoGrade}` : ""}
-                      </Typography>
-                    ) : null}
-                  </View>
-
-                  <View style={{ alignItems: "flex-end", gap: 6 }}>
-                    <View style={styles.gradeBadge}>
-                      <Typography variant="caption" weight="800" color="#FFD700">
-                        {card.gradeKey.replace("_", " ")}
-                      </Typography>
-                    </View>
-
-                    <TouchableOpacity onPress={() => removeReceivedCard(card.id)} style={{ padding: 2 }}>
-                      <Ionicons name="trash-outline" size={16} color="#E8001C" />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* Comps Summary Badge */}
-                <View style={styles.compsSummaryRow}>
-                  <View style={styles.compPill}>
-                    <Ionicons name="stats-chart" size={12} color="#0057FF" />
-                    <Typography variant="caption" weight="700" color="#0057FF">
-                      Median Comp: {card.medianComp > 0 ? `$${card.medianComp.toFixed(2)}` : "N/A"}
-                    </Typography>
-                  </View>
-
-                  <Typography variant="caption" color={COLORS.zinc500}>
-                    {card.ebaySalesCount} eBay · {card.myslabsSalesCount} MySlabs Sales
-                  </Typography>
-                </View>
-
-                {/* Price Inputs: Cost Basis & Target Price */}
-                <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
-                  <View style={{ flex: 1 }}>
-                    <Typography variant="label" color={COLORS.zinc500} style={{ fontSize: 10, marginBottom: 4 }}>
-                      COST BASIS ($)
-                    </Typography>
-                    <TextInput
-                      style={styles.priceInput}
-                      keyboardType="decimal-pad"
-                      placeholder="0.00"
-                      placeholderTextColor="#555"
-                      value={card.costBasis}
-                      onChangeText={(v) => updateReceivedCard(card.id, "costBasis", v)}
-                    />
-                  </View>
-
-                  <View style={{ flex: 1 }}>
-                    <Typography variant="label" color={COLORS.zinc500} style={{ fontSize: 10, marginBottom: 4 }}>
-                      TARGET MARKET ($)
-                    </Typography>
-                    <TextInput
-                      style={styles.priceInput}
-                      keyboardType="decimal-pad"
-                      placeholder="0.00"
-                      placeholderTextColor="#555"
-                      value={card.targetPrice}
-                      onChangeText={(v) => updateReceivedCard(card.id, "targetPrice", v)}
-                    />
-                  </View>
-                </View>
-              </Surface>
-            ))}
-          </View>
-        )}
-
-        {/* SECTION 3: TRANSACTION DETAILS */}
-        <Typography variant="label" color={COLORS.zinc400} style={{ marginTop: SPACING.xl, marginBottom: SPACING.xs, letterSpacing: 1 }}>
-          3. CASH DIFFERENCE ($)
-        </Typography>
-        <Surface variant="elevated" padding="none">
-          <TextInput
-            style={styles.input}
-            placeholder="e.g. 50 (Cash Paid Out) or -50 (Cash Received)"
-            placeholderTextColor={COLORS.zinc500}
+          {/* SECTION 3: TRANSACTION DETAILS */}
+          <SectionLabel>Cash difference</SectionLabel>
+          <MoneyInput
+            label="Cash difference"
+            placeholder="0"
             keyboardType="numbers-and-punctuation"
             value={cashDifference}
             onChangeText={setCashDifference}
           />
-        </Surface>
+          <Text style={[styles.helper, { color: cashHint.color, marginTop: 6, marginBottom: 0 }]}>
+            {cashHint.text}
+          </Text>
 
-        {/* Payment Method Selector */}
-        <Typography variant="label" color={COLORS.zinc400} style={{ marginTop: SPACING.xl, marginBottom: SPACING.xs, letterSpacing: 1 }}>
-          PAYMENT METHOD
-        </Typography>
-        <View style={styles.chipRow}>
-          {PAYMENT_METHODS.map((pm) => {
-            const isSelected = selectedPaymentMethod === pm.id;
-            return (
-              <TouchableOpacity
+          {/* Payment Method Selector */}
+          <SectionLabel>Payment method</SectionLabel>
+          <View style={styles.chipRow}>
+            {PAYMENT_METHODS.map((pm) => (
+              <SelectChip
                 key={pm.id}
+                label={pm.label}
+                icon={pm.icon}
+                selected={selectedPaymentMethod === pm.id}
                 onPress={() => setSelectedPaymentMethod(pm.id)}
-                style={[styles.chip, isSelected && styles.chipSelected]}
-              >
-                <Typography variant="caption" weight="700" color={isSelected ? "#FFF" : COLORS.zinc400}>
-                  {pm.label}
-                </Typography>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+              />
+            ))}
+          </View>
 
-        {/* Where You Buy / Trade Channel Selector */}
-        <Typography variant="label" color={COLORS.zinc400} style={{ marginTop: SPACING.xl, marginBottom: SPACING.xs, letterSpacing: 1 }}>
-          WHERE DID YOU TRADE? (CHANNEL)
-        </Typography>
-        <View style={styles.chipRow}>
-          {CHANNELS.map((ch) => {
-            const isSelected = selectedChannel === ch.id;
-            return (
-              <TouchableOpacity
+          {/* Trade Channel Selector */}
+          <SectionLabel>Where you traded</SectionLabel>
+          <View style={styles.chipRow}>
+            {CHANNELS.map((ch) => (
+              <SelectChip
                 key={ch.id}
+                label={ch.label}
+                icon={ch.icon}
+                selected={selectedChannel === ch.id}
                 onPress={() => setSelectedChannel(ch.id)}
-                style={[styles.chip, isSelected && styles.chipSelected]}
-              >
-                <Typography variant="caption" weight="700" color={isSelected ? "#FFF" : COLORS.zinc400}>
-                  {ch.label}
-                </Typography>
-              </TouchableOpacity>
-            );
-          })}
+              />
+            ))}
+          </View>
+        </ScrollView>
+
+        {/* Sticky submit */}
+        <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 12 }]}>
+          {hasTradeSummary && (
+            <Text style={styles.bottomSummary}>
+              {selectedInventoryIds.length} given · {receivedCards.length} received
+            </Text>
+          )}
+          <Button label="Record trade" onPress={handleSubmit} variant="primary" loading={isSubmitting} />
         </View>
+      </KeyboardAvoidingView>
 
-        {/* SUBMIT BUTTON */}
-        <Button
-          label={isSubmitting ? "Processing Trade..." : "Record Trade"}
-          onPress={handleSubmit}
-          variant="primary"
-          style={{ marginTop: SPACING.xxl }}
-          disabled={isSubmitting}
-        />
-      </ScrollView>
-
-      {/* EDIT / REVIEW SCANNED CARD MODAL */}
+      {/* EDIT / REVIEW SCANNED CARD SHEET */}
       <Modal
         visible={!!scannedModalData}
         transparent
         animationType="slide"
         onRequestClose={() => setScannedModalData(null)}
       >
-        <View style={styles.modalOverlay}>
-          <Surface variant="elevated" padding="lg" style={styles.modalContent}>
-            {/* Modal Header */}
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: SPACING.sm }}>
-              <Typography variant="h3" weight="800" color="#FFF">
-                Review Scanned Card
-              </Typography>
-
-              <TouchableOpacity onPress={() => setScannedModalData(null)} style={{ padding: 4 }}>
-                <Ionicons name="close" size={20} color={COLORS.zinc400} />
-              </TouchableOpacity>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          keyboardVerticalOffset={-insets.bottom}
+        >
+          <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
+            {/* Sheet Header */}
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle} accessibilityRole="header">
+                Review card
+              </Text>
+              <IconButton icon="close" label="Close" onPress={() => setScannedModalData(null)} />
             </View>
 
-            <Typography variant="caption" color={COLORS.zinc500} style={{ marginBottom: SPACING.md }}>
-              Verify or edit card & slab details extracted by RSL Vision before fetching sales comps.
-            </Typography>
+            <Text style={styles.sheetIntro}>
+              Check the details we read from the photo, then add the card to get its recent sales.
+            </Text>
 
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ gap: 12, paddingBottom: 4 }}
+            >
               {/* Photo Preview Thumbnail */}
               {scannedModalData?.photoUri && (
                 <View style={{ alignItems: "center", marginBottom: 4 }}>
-                  <Image source={{ uri: scannedModalData.photoUri }} style={styles.modalThumb} resizeMode="contain" />
+                  <Image
+                    source={{ uri: scannedModalData.photoUri }}
+                    style={styles.modalThumb}
+                    resizeMode="contain"
+                    accessibilityLabel="Card photo"
+                  />
                 </View>
               )}
 
               {/* Player Name */}
-              <View>
-                <Typography variant="label" color={COLORS.zinc400} style={{ fontSize: 10, marginBottom: 4 }}>
-                  PLAYER NAME
-                </Typography>
-                <TextInput
-                  style={styles.modalInput}
-                  placeholder="e.g. Patrick Mahomes II"
-                  placeholderTextColor="#555"
-                  value={scannedModalData?.playerName || ""}
+              <Field
+                label="Player"
+                placeholder="e.g. Patrick Mahomes II"
+                value={scannedModalData?.playerName || ""}
+                onChangeText={(val) =>
+                  setScannedModalData((prev) => (prev ? { ...prev, playerName: val } : prev))
+                }
+              />
+
+              {/* Year & Card Number */}
+              <View style={styles.fieldRow}>
+                <Field
+                  label="Year"
+                  keyboardType="number-pad"
+                  placeholder="2022"
+                  value={scannedModalData?.year || ""}
                   onChangeText={(val) =>
-                    setScannedModalData((prev) => (prev ? { ...prev, playerName: val } : prev))
+                    setScannedModalData((prev) => (prev ? { ...prev, year: val } : prev))
+                  }
+                />
+                <Field
+                  label="Card #"
+                  placeholder="DTPM"
+                  value={scannedModalData?.cardNumber || ""}
+                  onChangeText={(val) =>
+                    setScannedModalData((prev) => (prev ? { ...prev, cardNumber: val } : prev))
                   }
                 />
               </View>
 
-              {/* Year & Card Number */}
-              <View style={{ flexDirection: "row", gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <Typography variant="label" color={COLORS.zinc400} style={{ fontSize: 10, marginBottom: 4 }}>
-                    YEAR
-                  </Typography>
-                  <TextInput
-                    style={styles.modalInput}
-                    keyboardType="number-pad"
-                    placeholder="2022"
-                    placeholderTextColor="#555"
-                    value={scannedModalData?.year || ""}
-                    onChangeText={(val) =>
-                      setScannedModalData((prev) => (prev ? { ...prev, year: val } : prev))
-                    }
-                  />
-                </View>
-
-                <View style={{ flex: 1 }}>
-                  <Typography variant="label" color={COLORS.zinc400} style={{ fontSize: 10, marginBottom: 4 }}>
-                    CARD #
-                  </Typography>
-                  <TextInput
-                    style={styles.modalInput}
-                    placeholder="DTPM"
-                    placeholderTextColor="#555"
-                    value={scannedModalData?.cardNumber || ""}
-                    onChangeText={(val) =>
-                      setScannedModalData((prev) => (prev ? { ...prev, cardNumber: val } : prev))
-                    }
-                  />
-                </View>
-              </View>
-
               {/* Set Name & Variation / Subset */}
-              <View style={{ flexDirection: "row", gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <Typography variant="label" color={COLORS.zinc400} style={{ fontSize: 10, marginBottom: 4 }}>
-                    SET NAME
-                  </Typography>
-                  <TextInput
-                    style={styles.modalInput}
-                    placeholder="Panini Donruss"
-                    placeholderTextColor="#555"
-                    value={scannedModalData?.setName || ""}
-                    onChangeText={(val) =>
-                      setScannedModalData((prev) => (prev ? { ...prev, setName: val } : prev))
-                    }
-                  />
-                </View>
-
-                <View style={{ flex: 1 }}>
-                  <Typography variant="label" color={COLORS.zinc400} style={{ fontSize: 10, marginBottom: 4 }}>
-                    VARIATION / SUBSET
-                  </Typography>
-                  <TextInput
-                    style={styles.modalInput}
-                    placeholder="Downtown!"
-                    placeholderTextColor="#555"
-                    value={scannedModalData?.variation || ""}
-                    onChangeText={(val) =>
-                      setScannedModalData((prev) => (prev ? { ...prev, variation: val } : prev))
-                    }
-                  />
-                </View>
+              <View style={styles.fieldRow}>
+                <Field
+                  label="Set"
+                  placeholder="Panini Donruss"
+                  value={scannedModalData?.setName || ""}
+                  onChangeText={(val) =>
+                    setScannedModalData((prev) => (prev ? { ...prev, setName: val } : prev))
+                  }
+                />
+                <Field
+                  label="Variation"
+                  placeholder="Downtown!"
+                  value={scannedModalData?.variation || ""}
+                  onChangeText={(val) =>
+                    setScannedModalData((prev) => (prev ? { ...prev, variation: val } : prev))
+                  }
+                />
               </View>
 
-              {/* Grading Company Selectable Buttons */}
+              {/* Grading Company */}
               <View>
-                <Typography variant="label" color={COLORS.zinc400} style={{ fontSize: 10, marginBottom: 6 }}>
-                  GRADING COMPANY
-                </Typography>
-                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  {GRADE_COMPANIES.map((company) => {
-                    const isSelected = scannedModalData?.gradeCompany === company;
-                    return (
-                      <TouchableOpacity
-                        key={company}
-                        onPress={() =>
-                          setScannedModalData((prev) => (prev ? { ...prev, gradeCompany: company } : prev))
-                        }
-                        style={[styles.gradeChip, isSelected && styles.gradeChipSelected]}
-                      >
-                        <Typography variant="caption" weight="800" color={isSelected ? "#FFF" : COLORS.zinc400}>
-                          {company}
-                        </Typography>
-                      </TouchableOpacity>
-                    );
-                  })}
+                <Text style={styles.fieldLabel}>Grading company</Text>
+                <View style={styles.chipRow}>
+                  {GRADE_COMPANIES.map((company) => (
+                    <SelectChip
+                      key={company}
+                      label={company === "RAW" ? "Raw" : company}
+                      selected={scannedModalData?.gradeCompany === company}
+                      onPress={() =>
+                        setScannedModalData((prev) => (prev ? { ...prev, gradeCompany: company } : prev))
+                      }
+                    />
+                  ))}
                 </View>
               </View>
 
               {/* Card Grade, Auto Grade & Slab Cert Number */}
               {scannedModalData?.gradeCompany !== "RAW" && (
-                <View style={{ flexDirection: "row", gap: 10 }}>
-                  <View style={{ flex: 1 }}>
-                    <Typography variant="label" color={COLORS.zinc400} style={{ fontSize: 10, marginBottom: 4 }}>
-                      CARD GRADE
-                    </Typography>
-                    <TextInput
-                      style={styles.modalInput}
-                      placeholder="10, 9.5, 9"
-                      placeholderTextColor="#555"
-                      value={scannedModalData?.gradeValue || "10"}
-                      onChangeText={(val) =>
-                        setScannedModalData((prev) => (prev ? { ...prev, gradeValue: val } : prev))
-                      }
-                    />
-                  </View>
-
-                  <View style={{ flex: 1 }}>
-                    <Typography variant="label" color={COLORS.zinc400} style={{ fontSize: 10, marginBottom: 4 }}>
-                      AUTO GRADE (OPTIONAL)
-                    </Typography>
-                    <TextInput
-                      style={styles.modalInput}
-                      placeholder="10"
-                      placeholderTextColor="#555"
-                      value={scannedModalData?.autoGrade || ""}
-                      onChangeText={(val) =>
-                        setScannedModalData((prev) => (prev ? { ...prev, autoGrade: val } : prev))
-                      }
-                    />
-                  </View>
-
-                  <View style={{ flex: 1.5 }}>
-                    <Typography variant="label" color={COLORS.zinc400} style={{ fontSize: 10, marginBottom: 4 }}>
-                      SLAB CERT #
-                    </Typography>
-                    <TextInput
-                      style={styles.modalInput}
-                      placeholder="93463931"
-                      placeholderTextColor="#555"
-                      value={scannedModalData?.certNumber || ""}
-                      onChangeText={(val) =>
-                        setScannedModalData((prev) => (prev ? { ...prev, certNumber: val } : prev))
-                      }
-                    />
-                  </View>
+                <View style={styles.fieldRow}>
+                  <Field
+                    label="Grade"
+                    placeholder="10"
+                    value={scannedModalData?.gradeValue || "10"}
+                    onChangeText={(val) =>
+                      setScannedModalData((prev) => (prev ? { ...prev, gradeValue: val } : prev))
+                    }
+                  />
+                  <Field
+                    label="Auto grade"
+                    placeholder="Optional"
+                    value={scannedModalData?.autoGrade || ""}
+                    onChangeText={(val) =>
+                      setScannedModalData((prev) => (prev ? { ...prev, autoGrade: val } : prev))
+                    }
+                  />
+                  <Field
+                    label="Cert #"
+                    containerStyle={{ flex: 1.5 }}
+                    placeholder="93463931"
+                    value={scannedModalData?.certNumber || ""}
+                    onChangeText={(val) =>
+                      setScannedModalData((prev) => (prev ? { ...prev, certNumber: val } : prev))
+                    }
+                  />
                 </View>
               )}
             </ScrollView>
 
-            {/* Modal Submit & Fetch Comps Action Buttons */}
-            <View style={{ flexDirection: "row", gap: 10, marginTop: SPACING.lg }}>
+            {/* Sheet actions */}
+            <View style={styles.sheetActions}>
               <Button
                 label="Cancel"
-                variant="outline"
+                variant="secondary"
                 onPress={() => setScannedModalData(null)}
                 style={{ flex: 1 }}
                 disabled={isConfirmingScannedCard}
               />
               <Button
-                label={isConfirmingScannedCard ? "Fetching Comps..." : "Confirm & Fetch Comps"}
+                label="Add card"
                 variant="primary"
                 onPress={handleConfirmScannedModal}
                 style={{ flex: 2 }}
-                disabled={isConfirmingScannedCard}
+                loading={isConfirmingScannedCard}
               />
             </View>
-          </Surface>
-        </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
+  scrollContent: { paddingHorizontal: 20, paddingTop: 0, paddingBottom: 32 },
+
+  logPill: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  input: {
-    color: COLORS.white,
-    padding: SPACING.md,
-    fontSize: 15,
-  },
-  priceInput: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#333",
-    color: "#FFF",
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    gap: 8,
+    minHeight: 32,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  selectedPillBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "rgba(0,87,255,0.12)",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: "rgba(0,87,255,0.3)",
+    paddingVertical: 6,
+    marginHorizontal: 20,
     marginBottom: 8,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
-  selectedPillBadge: {
-    backgroundColor: "#0057FF",
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
-  inventoryContainer: {
+  logDot: { width: 8, height: 8, borderRadius: 4 },
+  logText: { ...TYPE.footnote, color: COLORS.textSecondary, flexShrink: 1 },
+  logName: { color: COLORS.text, fontWeight: "600" },
+  logAction: { ...TYPE.footnote, color: COLORS.primaryText, fontWeight: "600" },
+
+  sectionMeta: { ...TYPE.footnote, ...TYPE.tabular, color: COLORS.textSecondary, fontWeight: "600" },
+  helper: { ...TYPE.footnote, color: COLORS.textMuted, marginBottom: 12 },
+
+  searchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    height: 48,
+    paddingLeft: 14,
+    paddingRight: 2,
+    marginBottom: SPACING.sm,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  searchInput: { ...TYPE.body, flex: 1, height: 48, color: COLORS.text },
+
+  inventoryContainer: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
     overflow: "hidden",
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -1083,162 +1146,146 @@ const styles = StyleSheet.create({
   inventoryRow: {
     flexDirection: "row",
     alignItems: "center",
-    padding: SPACING.sm,
-    paddingHorizontal: SPACING.md,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.zinc900,
+    gap: 10,
+    minHeight: 64,
+    paddingVertical: 8,
+    paddingRight: SPACING.md,
+    paddingLeft: 4,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.border,
   },
-  inventoryRowSelected: {
-    backgroundColor: "rgba(0, 87, 255, 0.15)",
-  },
-  checkbox: {
-    width: 20,
-    height: 20,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: COLORS.zinc600,
-    marginRight: SPACING.sm,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkboxSelected: {
-    backgroundColor: "#0057FF",
-    borderColor: "#0057FF",
-  },
-  thumb: {
-    width: 32,
-    height: 44,
-    borderRadius: 4,
-    backgroundColor: COLORS.zinc800,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  gradeBadge: {
-    borderRadius: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    backgroundColor: "#1A1A1A",
-  },
-  scanActionBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
+  inventoryRowSelected: { backgroundColor: "rgba(37,99,235,0.12)" },
+  checkboxHit: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  rowBody: { flex: 1, minWidth: 0 },
+  rowName: { ...TYPE.headline, color: COLORS.text },
+  rowMeta: { ...TYPE.footnote, color: COLORS.textMuted, marginTop: 2 },
+  rowRight: { alignItems: "flex-end", gap: 4 },
+  rowPrice: { ...TYPE.subhead, ...TYPE.tabular, color: COLORS.text, fontWeight: "600" },
+
+  scanActions: { flexDirection: "row", gap: 8 },
   scanningBanner: {
-    padding: 12,
-    backgroundColor: "rgba(0,87,255,0.12)",
-    borderRadius: 12,
-    alignItems: "center",
-    marginBottom: 12,
     flexDirection: "row",
+    alignItems: "center",
     justifyContent: "center",
     gap: 8,
+    height: 48,
+    marginTop: 12,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: "rgba(0,87,255,0.3)",
+    borderColor: COLORS.border,
   },
+  scanningText: { ...TYPE.subhead, color: COLORS.textSecondary },
+
   receivedCardBox: {
-    borderRadius: 14,
+    padding: SPACING.md,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: "#2D2D2D",
-    backgroundColor: "#111111",
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
   },
-  receivedThumb: {
-    width: 38,
-    height: 52,
-    borderRadius: 6,
-    marginRight: 10,
-  },
-  receivedThumbPlaceholder: {
-    width: 38,
-    height: 52,
-    borderRadius: 6,
-    backgroundColor: "#222222",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 10,
-  },
+  receivedHeader: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  receivedBadgeLine: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 },
+  certText: { ...TYPE.caption, color: COLORS.textMuted, flexShrink: 1 },
   compsSummaryRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 4,
+    gap: 6,
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.border,
   },
-  compPill: {
+  compLabel: { ...TYPE.footnote, color: COLORS.textMuted },
+  compValue: { ...TYPE.footnote, ...TYPE.tabular, color: COLORS.text, fontWeight: "600" },
+  compCount: { ...TYPE.caption, color: COLORS.textMuted, flex: 1, textAlign: "right" },
+  receivedInputs: { flexDirection: "row", gap: 8, marginTop: 12 },
+
+  fieldLabel: { ...TYPE.footnote, color: COLORS.textSecondary, fontWeight: "600", marginBottom: 6 },
+  fieldRow: { flexDirection: "row", gap: 8 },
+
+  moneyField: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    backgroundColor: "rgba(0,87,255,0.1)",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  chipRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  chip: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 10,
+    height: 48,
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: "#333",
+    borderColor: COLORS.border,
   },
-  chipSelected: {
-    backgroundColor: "#0057FF",
-    borderColor: "#0057FF",
-  },
+  moneyFieldRaised: { backgroundColor: COLORS.surfaceRaised },
+  moneyPrefix: { ...TYPE.body, color: COLORS.textMuted, marginRight: 4 },
+  moneyInput: { ...TYPE.body, ...TYPE.tabular, flex: 1, height: 48, color: COLORS.text, paddingVertical: 0 },
 
-  // Modal styles
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    height: 48,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  chipSelected: { backgroundColor: "rgba(37,99,235,0.15)", borderColor: COLORS.primary },
+  chipText: { ...TYPE.subhead, fontWeight: "600", color: COLORS.textSecondary },
+  chipTextSelected: { color: COLORS.text },
+
+  bottomBar: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    gap: 8,
+    backgroundColor: COLORS.background,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.border,
+  },
+  bottomSummary: { ...TYPE.footnote, ...TYPE.tabular, color: COLORS.textSecondary, textAlign: "center" },
+
+  // Review sheet
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.85)",
-    justifyContent: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 30,
+    backgroundColor: "rgba(0,0,0,0.6)",
+    justifyContent: "flex-end",
   },
-  modalContent: {
-    backgroundColor: "#111111",
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#2B2B2B",
+  sheet: {
     maxHeight: "92%",
+    paddingTop: 8,
+    paddingHorizontal: 20,
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: RADIUS.xl,
+    borderTopRightRadius: RADIUS.xl,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    borderColor: COLORS.border,
   },
+  sheetHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginRight: -10,
+  },
+  sheetTitle: { ...TYPE.title3, color: COLORS.text },
+  sheetIntro: { ...TYPE.footnote, color: COLORS.textMuted, marginBottom: SPACING.md },
   modalThumb: {
     width: 100,
     height: 140,
-    borderRadius: 10,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
-    borderColor: "#333",
+    borderColor: COLORS.border,
   },
   modalInput: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#333",
-    color: "#FFF",
+    ...TYPE.callout,
+    height: 48,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  gradeChip: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 0,
+    backgroundColor: COLORS.surfaceRaised,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: "#333",
+    borderColor: COLORS.border,
+    color: COLORS.text,
   },
-  gradeChipSelected: {
-    backgroundColor: "#0057FF",
-    borderColor: "#0057FF",
-  },
+  sheetActions: { flexDirection: "row", gap: 8, marginTop: SPACING.md },
 });

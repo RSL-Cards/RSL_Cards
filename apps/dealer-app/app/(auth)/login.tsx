@@ -4,17 +4,77 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
+  TextInputProps,
+  StyleProp,
+  TextStyle,
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  ActivityIndicator,
   Linking,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useLogin, useSendLoginOtp, useLoginWithOtp, useGoogleAuth, useAppleAuth } from "../../src/hooks/useAuth";
 import { AntDesign, Ionicons } from "@expo/vector-icons";
+
+import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../../src/constants/theme";
+import { Button } from "../../src/components/ui/Button";
+import { IconButton } from "../../src/components/ui/IconButton";
+import { Tappable } from "../../src/components/ui/Tappable";
+
+type FieldProps = TextInputProps & {
+  label: string;
+  /** When set, the field shows an eye button that reveals the password. */
+  onToggleReveal?: () => void;
+  revealed?: boolean;
+  inputStyle?: StyleProp<TextStyle>;
+};
+
+/** Overline label + 48pt input on surface; border lightens while focused. */
+function Field({ label, onToggleReveal, revealed, inputStyle, onFocus, onBlur, editable, ...rest }: FieldProps) {
+  const [focused, setFocused] = useState(false);
+  const hasToggle = !!onToggleReveal;
+  return (
+    <View>
+      <Text style={styles.label}>{label}</Text>
+      <View
+        style={[
+          styles.inputWrap,
+          hasToggle && { paddingRight: 2 },
+          focused && styles.inputWrapFocused,
+          editable === false && styles.inputWrapDisabled,
+        ]}
+      >
+        <TextInput
+          {...rest}
+          editable={editable}
+          secureTextEntry={hasToggle ? !revealed : rest.secureTextEntry}
+          placeholderTextColor={COLORS.textMuted}
+          selectionColor={COLORS.primaryText}
+          accessibilityLabel={label}
+          style={[styles.input, inputStyle]}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            onBlur?.(e);
+          }}
+        />
+        {hasToggle && (
+          <IconButton
+            icon={revealed ? "eye-off-outline" : "eye-outline"}
+            label={revealed ? "Hide password" : "Show password"}
+            onPress={onToggleReveal!}
+            color={COLORS.textSecondary}
+            size={ICON_SIZE.md}
+          />
+        )}
+      </View>
+    </View>
+  );
+}
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -114,7 +174,7 @@ export default function LoginScreen() {
 
   const handleVerifyOtpSignIn = () => {
     if (!otp || otp.length !== 6) {
-      setValidationError("Please enter the 6-digit OTP code.");
+      setValidationError("Enter the 6-digit code from your email.");
       return;
     }
     setValidationError("");
@@ -134,6 +194,66 @@ export default function LoginScreen() {
   };
 
   const isBusy = isPendingPassword || isPendingSendOtp || isPendingOtpLogin;
+  const resendLocked = isPendingSendOtp || timerSeconds > 240;
+
+  const termsRow = (
+    <Tappable
+      style={styles.termsRow}
+      onPress={() => setAcceptedTerms(!acceptedTerms)}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: acceptedTerms }}
+      pressScale={0.99}
+    >
+      <View style={[styles.checkbox, acceptedTerms && styles.checkboxChecked]}>
+        {acceptedTerms && <Ionicons name="checkmark" size={ICON_SIZE.sm} color={COLORS.white} />}
+      </View>
+      <Text style={styles.termsText}>
+        I agree to the{" "}
+        <Text
+          style={styles.termsLink}
+          onPress={(e) => {
+            e.stopPropagation();
+            Linking.openURL("https://rslcards.com/terms&conditions");
+          }}
+        >
+          Terms &amp; Conditions
+        </Text>{" "}
+        and{" "}
+        <Text
+          style={styles.termsLink}
+          onPress={(e) => {
+            e.stopPropagation();
+            Linking.openURL("https://rslcards.com/privacy-policy");
+          }}
+        >
+          Privacy Policy
+        </Text>
+      </Text>
+    </Tappable>
+  );
+
+  const errorRow = displayError ? (
+    <View style={styles.errorRow} accessibilityLiveRegion="polite">
+      <Ionicons name="alert-circle" size={ICON_SIZE.sm} color={COLORS.dangerText} />
+      <Text style={styles.errorText}>{displayError}</Text>
+    </View>
+  ) : null;
+
+  const socialButtons = (
+    <>
+      <Tappable style={styles.socialBtn} onPress={handleGoogleSignIn} accessibilityLabel="Sign in with Google">
+        <AntDesign name="google" size={18} color={COLORS.text} />
+        <Text style={styles.socialBtnText}>Sign In with Google</Text>
+      </Tappable>
+
+      {Platform.OS === "ios" && (
+        <Tappable style={styles.socialBtn} onPress={handleAppleSignIn} accessibilityLabel="Sign in with Apple">
+          <AntDesign name="apple" size={18} color={COLORS.text} />
+          <Text style={styles.socialBtnText}>Sign In with Apple</Text>
+        </Tappable>
+      )}
+    </>
+  );
 
   return (
     <SafeAreaView style={styles.container}>
@@ -141,13 +261,10 @@ export default function LoginScreen() {
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <ScrollView
-          contentContainerStyle={{ flexGrow: 1 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          {/* Back */}
-          <TouchableOpacity
-            style={styles.backBtn}
+        <View style={styles.topBar}>
+          <IconButton
+            icon="chevron-back"
+            label="Back"
             onPress={() => {
               if (authMethod === "otp" && otpStep === "code") {
                 setOtpStep("email");
@@ -155,305 +272,166 @@ export default function LoginScreen() {
                 router.back();
               }
             }}
-          >
-            <Text style={styles.backText}>‹ Back</Text>
-          </TouchableOpacity>
+          />
+        </View>
 
+        <ScrollView
+          contentContainerStyle={{ flexGrow: 1 }}
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={styles.content}>
-            <Text style={styles.title}>Sign In</Text>
+            <Text style={styles.title} accessibilityRole="header">Sign In</Text>
             <Text style={styles.subtitle}>Welcome back, dealer</Text>
 
-            {/* Auth Method Switcher */}
-            <View style={styles.tabContainer}>
-              <TouchableOpacity
-                style={[styles.tabBtn, authMethod === "password" && styles.tabBtnActive]}
-                onPress={() => {
-                  setAuthMethod("password");
-                  setValidationError("");
-                }}
-              >
-                <Text style={[styles.tabText, authMethod === "password" && styles.tabTextActive]}>
-                  Password
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.tabBtn, authMethod === "otp" && styles.tabBtnActive]}
-                onPress={() => {
-                  setAuthMethod("otp");
-                  setValidationError("");
-                }}
-              >
-                <Text style={[styles.tabText, authMethod === "otp" && styles.tabTextActive]}>
-                  Email OTP Code
-                </Text>
-              </TouchableOpacity>
+            {/* Auth method switcher */}
+            <View style={styles.segment} accessibilityRole="tablist">
+              {([
+                { key: "password", label: "Password" },
+                { key: "otp", label: "Email code" },
+              ] as const).map((opt) => {
+                const active = authMethod === opt.key;
+                return (
+                  <Tappable
+                    key={opt.key}
+                    style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    pressScale={0.98}
+                    onPress={() => {
+                      setAuthMethod(opt.key);
+                      setValidationError("");
+                    }}
+                  >
+                    <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{opt.label}</Text>
+                  </Tappable>
+                );
+              })}
             </View>
 
             {authMethod === "password" ? (
               <View style={styles.form}>
-                <Text style={styles.label}>EMAIL ADDRESS</Text>
-                <TextInput
-                  style={styles.input}
+                <Field
+                  label="Email address"
                   value={email}
                   onChangeText={setEmail}
-                  placeholder="Email address"
-                  placeholderTextColor="#555555"
+                  placeholder="you@example.com"
                   keyboardType="email-address"
                   autoCapitalize="none"
+                  autoComplete="email"
                 />
 
                 <View style={{ height: 20 }} />
 
-                <Text style={styles.label}>PASSWORD</Text>
-                <View style={styles.passwordRow}>
-                  <TextInput
-                    style={[styles.input, { flex: 1, paddingRight: 48 }]}
-                    value={password}
-                    onChangeText={setPassword}
-                    placeholder="••••••••"
-                    placeholderTextColor="#555555"
-                    secureTextEntry={!showPw}
-                  />
-                  <TouchableOpacity
-                    style={styles.eyeBtn}
-                    onPress={() => setShowPw(!showPw)}
-                  >
-                    <Ionicons
-                      name={showPw ? "eye-off-outline" : "eye-outline"}
-                      size={20}
-                      color="#888888"
-                    />
-                  </TouchableOpacity>
-                </View>
+                <Field
+                  label="Password"
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="Your password"
+                  autoComplete="password"
+                  revealed={showPw}
+                  onToggleReveal={() => setShowPw(!showPw)}
+                />
 
-                <TouchableOpacity
+                <Tappable
                   style={styles.forgotBtn}
                   onPress={() => router.push("/(auth)/forgot-password")}
                 >
-                  <Text style={styles.forgotText}>Forgot Password?</Text>
-                </TouchableOpacity>
+                  <Text style={styles.forgotText}>Forgot password?</Text>
+                </Tappable>
 
-                <TouchableOpacity
-                  style={styles.termsRow}
-                  onPress={() => setAcceptedTerms(!acceptedTerms)}
-                  activeOpacity={0.8}
-                >
-                  <View style={[styles.checkbox, acceptedTerms && styles.checkboxChecked]}>
-                    {acceptedTerms && <Ionicons name="checkmark-sharp" size={15} color="#FFFFFF" />}
-                  </View>
-                  <Text style={styles.termsText}>
-                    I agree to the{" "}
-                    <Text
-                      style={styles.termsLink}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        Linking.openURL("https://rslcards.com/terms&conditions");
-                      }}
-                    >
-                      Terms &amp; Conditions
-                    </Text>{" "}
-                    and{" "}
-                    <Text
-                      style={styles.termsLink}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        Linking.openURL("https://rslcards.com/privacy-policy");
-                      }}
-                    >
-                      Privacy Policy
-                    </Text>
-                  </Text>
-                </TouchableOpacity>
+                {termsRow}
+                {errorRow}
 
-                {displayError ? (
-                  <Text style={styles.errorText}>{displayError}</Text>
-                ) : null}
-
-                <TouchableOpacity
-                  style={styles.signInBtn}
+                <Button
+                  label="Sign In"
+                  variant="primary"
                   onPress={handlePasswordSignIn}
-                  disabled={isBusy}
-                  activeOpacity={0.85}
-                >
-                  {isBusy ? (
-                    <ActivityIndicator color="white" />
-                  ) : (
-                    <Text style={styles.signInBtnText}>Sign In with Password</Text>
-                  )}
-                </TouchableOpacity>
+                  loading={isBusy}
+                  style={{ marginTop: 24 }}
+                />
 
-                <TouchableOpacity
-                  style={styles.googleBtn}
-                  onPress={handleGoogleSignIn}
-                  activeOpacity={0.85}
-                >
-                  <AntDesign name="google" size={18} color="#FFFFFF" style={{ marginRight: 10 }} />
-                  <Text style={{ color: "white", fontWeight: "600", fontSize: 15 }}>
-                    Sign In with Google
-                  </Text>
-                </TouchableOpacity>
-
-                {Platform.OS === "ios" && (
-                  <TouchableOpacity
-                    style={styles.appleBtn}
-                    onPress={handleAppleSignIn}
-                    activeOpacity={0.85}
-                  >
-                    <AntDesign name="apple" size={18} color="#FFFFFF" style={{ marginRight: 10 }} />
-                    <Text style={{ color: "white", fontWeight: "600", fontSize: 15 }}>
-                      Sign In with Apple
-                    </Text>
-                  </TouchableOpacity>
-                )}
+                {socialButtons}
               </View>
             ) : (
               <View style={styles.form}>
-                <Text style={styles.label}>EMAIL ADDRESS</Text>
-                <TextInput
-                  style={styles.input}
+                <Field
+                  label="Email address"
                   value={email}
                   onChangeText={setEmail}
-                  placeholder="Email address"
-                  placeholderTextColor="#555555"
+                  placeholder="you@example.com"
                   keyboardType="email-address"
                   autoCapitalize="none"
+                  autoComplete="email"
                   editable={otpStep === "email"}
                 />
 
                 {otpStep === "code" && (
                   <>
                     <View style={{ height: 20 }} />
-                    <Text style={styles.label}>ENTER 6-DIGIT LOGIN CODE</Text>
-                    <TextInput
-                      style={[styles.input, { letterSpacing: 8, textAlign: "center", fontSize: 22 }]}
+                    <Field
+                      label="6-digit code"
                       value={otp}
                       onChangeText={(val) => setOtp(val.replace(/[^0-9]/g, "").slice(0, 6))}
-                      placeholder="123456"
-                      placeholderTextColor="#555555"
+                      placeholder="000000"
                       keyboardType="number-pad"
                       maxLength={6}
                       autoFocus
+                      textContentType="oneTimeCode"
+                      inputStyle={styles.codeInput}
                     />
 
                     <View style={styles.timerRow}>
                       <Text style={styles.timerText}>
-                        Code expires in:{" "}
-                        <Text style={{ color: "#E8001C", fontWeight: "700" }}>
-                          {formatTimer(timerSeconds)}
-                        </Text>
+                        Code expires in{" "}
+                        <Text style={styles.timerValue}>{formatTimer(timerSeconds)}</Text>
                       </Text>
-                      <TouchableOpacity
+                      <Tappable
                         onPress={handleResendOtp}
-                        disabled={isPendingSendOtp || timerSeconds > 240}
+                        disabled={resendLocked}
+                        style={styles.resendBtn}
                       >
-                        <Text style={{ color: timerSeconds > 240 ? "#555" : "#0057FF", fontWeight: "600" }}>
-                          Resend Code
+                        <Text style={[styles.linkText, resendLocked && { color: COLORS.textMuted }]}>
+                          Resend code
                         </Text>
-                      </TouchableOpacity>
+                      </Tappable>
                     </View>
                   </>
                 )}
 
-                <TouchableOpacity
-                  style={styles.termsRow}
-                  onPress={() => setAcceptedTerms(!acceptedTerms)}
-                  activeOpacity={0.8}
-                >
-                  <View style={[styles.checkbox, acceptedTerms && styles.checkboxChecked]}>
-                    {acceptedTerms && <Ionicons name="checkmark-sharp" size={15} color="#FFFFFF" />}
-                  </View>
-                  <Text style={styles.termsText}>
-                    I agree to the{" "}
-                    <Text
-                      style={styles.termsLink}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        Linking.openURL("https://rslcards.com/terms&conditions");
-                      }}
-                    >
-                      Terms &amp; Conditions
-                    </Text>{" "}
-                    and{" "}
-                    <Text
-                      style={styles.termsLink}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        Linking.openURL("https://rslcards.com/privacy-policy");
-                      }}
-                    >
-                      Privacy Policy
-                    </Text>
-                  </Text>
-                </TouchableOpacity>
-
-                {displayError ? (
-                  <Text style={styles.errorText}>{displayError}</Text>
-                ) : null}
+                {termsRow}
+                {errorRow}
 
                 {otpStep === "email" ? (
-                  <TouchableOpacity
-                    style={styles.signInBtn}
+                  <Button
+                    label="Send Login Code"
+                    variant="primary"
                     onPress={handleSendLoginOtp}
-                    disabled={isPendingSendOtp}
-                    activeOpacity={0.85}
-                  >
-                    {isPendingSendOtp ? (
-                      <ActivityIndicator color="white" />
-                    ) : (
-                      <Text style={styles.signInBtnText}>Send Login Code</Text>
-                    )}
-                  </TouchableOpacity>
+                    loading={isPendingSendOtp}
+                    style={{ marginTop: 24 }}
+                  />
                 ) : (
-                  <TouchableOpacity
-                    style={styles.signInBtn}
+                  <Button
+                    label="Verify & Sign In"
+                    variant="primary"
                     onPress={handleVerifyOtpSignIn}
-                    disabled={isPendingOtpLogin}
-                    activeOpacity={0.85}
-                  >
-                    {isPendingOtpLogin ? (
-                      <ActivityIndicator color="white" />
-                    ) : (
-                      <Text style={styles.signInBtnText}>Verify & Sign In</Text>
-                    )}
-                  </TouchableOpacity>
+                    loading={isPendingOtpLogin}
+                    style={{ marginTop: 24 }}
+                  />
                 )}
 
-                <TouchableOpacity
-                  style={styles.googleBtn}
-                  onPress={handleGoogleSignIn}
-                  activeOpacity={0.85}
-                >
-                  <AntDesign name="google" size={18} color="#FFFFFF" style={{ marginRight: 10 }} />
-                  <Text style={{ color: "white", fontWeight: "600", fontSize: 15 }}>
-                    Sign In with Google
-                  </Text>
-                </TouchableOpacity>
-
-                {Platform.OS === "ios" && (
-                  <TouchableOpacity
-                    style={styles.appleBtn}
-                    onPress={handleAppleSignIn}
-                    activeOpacity={0.85}
-                  >
-                    <AntDesign name="apple" size={18} color="#FFFFFF" style={{ marginRight: 10 }} />
-                    <Text style={{ color: "white", fontWeight: "600", fontSize: 15 }}>
-                      Sign In with Apple
-                    </Text>
-                  </TouchableOpacity>
-                )}
+                {socialButtons}
               </View>
             )}
 
-            <TouchableOpacity
+            <Tappable
               style={styles.createRow}
               onPress={() => router.push("/(auth)/register")}
             >
               <Text style={styles.createText}>
                 Don't have an account?{" "}
-                <Text style={{ color: "#0057FF" }}>Create one</Text>
+                <Text style={{ color: COLORS.primaryText, fontWeight: "600" }}>Create one</Text>
               </Text>
-            </TouchableOpacity>
+            </Tappable>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -462,146 +440,154 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#000000" },
-  backBtn: { paddingHorizontal: 20, paddingTop: 12 },
-  backText: { color: "white", fontSize: 18 },
-  content: { paddingHorizontal: 24, paddingTop: 40, flex: 1 },
-  title: { fontSize: 28, fontWeight: "700", color: "white" },
-  subtitle: { color: "#888888", fontSize: 14, marginTop: 8 },
-  tabContainer: {
+  container: { flex: 1, backgroundColor: COLORS.background },
+  topBar: { height: 56, paddingHorizontal: 8, justifyContent: "center" },
+  content: { paddingHorizontal: 20, paddingTop: 8, flex: 1 },
+  title: { ...TYPE.title1, color: COLORS.text },
+  subtitle: { ...TYPE.subhead, color: COLORS.textSecondary, marginTop: 6 },
+  segment: {
     flexDirection: "row",
-    backgroundColor: "#1A1A1A",
-    borderRadius: 12,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
     padding: 4,
     marginTop: 24,
     borderWidth: 1,
-    borderColor: "#2A2A2A",
+    borderColor: COLORS.border,
   },
-  tabBtn: {
+  segmentBtn: {
     flex: 1,
-    paddingVertical: 10,
-    borderRadius: 8,
+    height: 40,
+    borderRadius: RADIUS.sm,
     alignItems: "center",
+    justifyContent: "center",
   },
-  tabBtnActive: {
-    backgroundColor: "#2A2A2A",
+  segmentBtnActive: {
+    backgroundColor: COLORS.surfaceRaised,
   },
-  tabText: {
-    color: "#888888",
-    fontSize: 14,
+  segmentText: {
+    ...TYPE.subhead,
     fontWeight: "600",
+    color: COLORS.textMuted,
   },
-  tabTextActive: {
-    color: "#FFFFFF",
+  segmentTextActive: {
+    color: COLORS.text,
   },
   form: { marginTop: 24 },
   label: {
-    fontSize: 12,
-    color: "#888888",
-    fontWeight: "600",
-    letterSpacing: 1,
+    ...TYPE.overline,
+    color: COLORS.textMuted,
     marginBottom: 8,
   },
-  input: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 12,
-    height: 52,
-    paddingHorizontal: 16,
-    color: "white",
-    fontSize: 15,
-    borderWidth: 1,
-    borderColor: "#2A2A2A",
-  },
-  passwordRow: {
-    position: "relative",
+  inputWrap: {
+    height: 48,
     flexDirection: "row",
     alignItems: "center",
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingLeft: 16,
+    paddingRight: 16,
   },
-  eyeBtn: { position: "absolute", right: 14, zIndex: 1 },
-  forgotBtn: { alignSelf: "flex-end", marginTop: 10 },
-  forgotText: { color: "#0057FF", fontSize: 13 },
+  inputWrapFocused: {
+    borderColor: COLORS.textSecondary,
+  },
+  inputWrapDisabled: {
+    opacity: 0.6,
+  },
+  input: {
+    flex: 1,
+    height: "100%",
+    color: COLORS.text,
+    fontSize: 16,
+    paddingVertical: 0,
+  },
+  codeInput: {
+    textAlign: "center",
+    letterSpacing: 8,
+    fontSize: 22,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  forgotBtn: {
+    alignSelf: "flex-end",
+    minHeight: 44,
+    justifyContent: "center",
+    marginTop: 4,
+  },
+  forgotText: { ...TYPE.footnote, fontWeight: "600", color: COLORS.primaryText },
   termsRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    marginTop: 18,
-    backgroundColor: "#16161A",
-    borderRadius: 14,
+    marginTop: 16,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: "#26262C",
+    borderColor: COLORS.border,
     paddingVertical: 12,
     paddingHorizontal: 14,
+    minHeight: 48,
   },
   checkbox: {
     width: 22,
     height: 22,
-    borderRadius: 6,
+    borderRadius: RADIUS.xs,
     borderWidth: 1.5,
-    borderColor: "#44444C",
-    backgroundColor: "#1C1C22",
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceRaised,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
-    marginTop: 1,
   },
   checkboxChecked: {
-    backgroundColor: "#E8001C",
-    borderColor: "#E8001C",
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
   termsText: {
-    color: "#CCCCCC",
-    fontSize: 13,
+    ...TYPE.footnote,
+    lineHeight: 20,
+    color: COLORS.textSecondary,
     flex: 1,
-    lineHeight: 19,
   },
   termsLink: {
-    color: "#FFFFFF",
-    fontWeight: "700",
+    color: COLORS.text,
+    fontWeight: "600",
     textDecorationLine: "underline",
   },
+  errorRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginTop: 12,
+  },
   errorText: {
-    color: "#E8001C",
-    fontSize: 13,
-    marginTop: 12,
-    textAlign: "center",
+    ...TYPE.footnote,
+    color: COLORS.dangerText,
+    flex: 1,
   },
-  signInBtn: {
-    marginTop: 24,
-    backgroundColor: "#E8001C",
-    height: 56,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  signInBtnText: { color: "white", fontWeight: "700", fontSize: 16 },
-  googleBtn: {
+  socialBtn: {
     marginTop: 12,
-    backgroundColor: "#1A1A1A",
-    height: 52,
-    borderRadius: 16,
+    height: 48,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "#333333",
+    gap: 10,
   },
-  appleBtn: {
-    marginTop: 12,
-    backgroundColor: "#1A1A1A",
-    height: 52,
-    borderRadius: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "#333333",
-  },
+  socialBtnText: { ...TYPE.headline, fontSize: 15, color: COLORS.text },
   timerRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginTop: 12,
+    marginTop: 4,
   },
-  timerText: { color: "#888888", fontSize: 13 },
-  createRow: { alignItems: "center", marginTop: 32, marginBottom: 24 },
-  createText: { color: "#888888", fontSize: 14 },
+  timerText: { ...TYPE.footnote, color: COLORS.textSecondary },
+  timerValue: { color: COLORS.text, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  resendBtn: { minHeight: 44, justifyContent: "center" },
+  linkText: { ...TYPE.footnote, fontWeight: "600", color: COLORS.primaryText },
+  createRow: { alignItems: "center", justifyContent: "center", minHeight: 44, marginTop: 24, marginBottom: 24 },
+  createText: { ...TYPE.subhead, color: COLORS.textSecondary },
 });

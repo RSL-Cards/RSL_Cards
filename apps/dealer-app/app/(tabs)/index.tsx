@@ -1,7 +1,7 @@
 import {
   View,
+  Text,
   ScrollView,
-  TouchableOpacity,
   Image,
   Modal,
   TouchableWithoutFeedback,
@@ -24,11 +24,15 @@ import {
   useRefetchDashboardOnFocus,
   useActiveDailyLog,
 } from "../../src/hooks/useDashboard";
-import { COLORS, SPACING, RADIUS, SHADOWS } from "../../src/constants/theme";
-import { Typography } from "../../src/components/ui/Typography";
-import { Surface } from "../../src/components/ui/Surface";
+import { COLORS, SPACING, RADIUS, SHADOWS, TYPE, ICON_SIZE } from "../../src/constants/theme";
 import { CustomAlertModal } from "../../src/components/ui/CustomAlertModal";
 import { EditTransactionModal, TransactionToEdit } from "../../src/components/ui/EditTransactionModal";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { IconButton } from "../../src/components/ui/IconButton";
+import { SectionLabel } from "../../src/components/ui/SectionLabel";
+import { EmptyState } from "../../src/components/ui/EmptyState";
+import { FadeInView } from "../../src/components/ui/FadeInView";
+import { formatMoney, formatSignedMoney } from "../../src/utils/format";
 
 function formatChannelName(channel?: string | null): string {
   if (!channel) return "";
@@ -93,17 +97,55 @@ function fmtActivityTime(dateVal: any): string {
       d = new Date(cleaned);
     }
     if (isNaN(d.getTime())) return String(dateVal);
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const dateStr = `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
-    const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    return `${dateStr} · ${timeStr}`;
+    // Everything in this list is from today, so the time alone is enough.
+    return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   } catch (e) {
     return String(dateVal);
   }
 }
 
+function fmtNotificationTime(raw?: number | string): string {
+  if (!raw) return "";
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return "";
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return `${months[d.getMonth()]} ${d.getDate()} · ${time}`;
+}
+
+/** 15% tint of a token color, for icon circles behind a colored icon. */
+const tint = (color: string) => `${color}26`;
+
+const ACTIVITY_ICON: Record<
+  string,
+  { icon: keyof typeof Ionicons.glyphMap; color: string; bg: string; label: string }
+> = {
+  buy: { icon: "arrow-down", color: COLORS.primaryText, bg: tint(COLORS.primary), label: "Bought" },
+  sell: { icon: "arrow-up", color: COLORS.success, bg: tint(COLORS.success), label: "Sold" },
+  expense: { icon: "receipt-outline", color: COLORS.textMuted, bg: COLORS.surfaceRaised, label: "Expense" },
+  trade: { icon: "swap-horizontal", color: COLORS.textSecondary, bg: COLORS.surfaceRaised, label: "Trade" },
+};
+
+const NOTIFICATION_ICON: Record<string, { icon: keyof typeof Ionicons.glyphMap; color: string }> = {
+  sale: { icon: "cash-outline", color: COLORS.success },
+  aging_alert: { icon: "time-outline", color: COLORS.warning },
+  ai_narrative: { icon: "sparkles-outline", color: COLORS.primaryText },
+  price_alert: { icon: "trending-up-outline", color: COLORS.primaryText },
+  failed_sync: { icon: "alert-circle-outline", color: COLORS.dangerText },
+};
+const NOTIFICATION_FALLBACK = { icon: "notifications-outline" as const, color: COLORS.textSecondary };
+
 import { useNotificationStore } from "../../src/stores/useNotificationStore";
 import { Button } from "../../src/components/ui/Button";
+
+/** Compact secondary button for the show card: 36 tall, with a 56pt hit area. */
+function SmallButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Tappable onPress={onPress} haptic="press" pressScale={0.94} accessibilityLabel={label} style={styles.smallButton}>
+      <Text style={styles.smallButtonText}>{label}</Text>
+    </Tappable>
+  );
+}
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -123,7 +165,7 @@ export default function HomeScreen() {
   const { data: activeLog } = useActiveDailyLog();
   const { data: todayActivity } = useTodayActivity();
   useRefetchDashboardOnFocus();
-  
+
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -144,7 +186,7 @@ export default function HomeScreen() {
 
   const handleCreateLog = async () => {
     if (!logName) {
-      setAlertInfo({ title: "Error", message: "Please provide a name for the log", type: "error" });
+      setAlertInfo({ title: "Name the show", message: "Give this show a name so you can find it later.", type: "error" });
       return;
     }
     setIsCreatingLog(true);
@@ -158,7 +200,7 @@ export default function HomeScreen() {
       setLogName("");
       setStartingCash("");
     } catch (e: any) {
-      setAlertInfo({ title: "Error", message: e?.message || "Failed to open log", type: "error" });
+      setAlertInfo({ title: "Couldn't start the show", message: e?.message || "Check your connection and try again.", type: "error" });
     } finally {
       setIsCreatingLog(false);
     }
@@ -171,9 +213,9 @@ export default function HomeScreen() {
       await apiClient.patch(`/v1/daily-logs/${activeLog.id}/close`);
       await queryClient.invalidateQueries({ queryKey: ["daily-logs", "active", user?.id] });
       setShowCloseLogModal(false);
-      setAlertInfo({ title: "Success", message: "Daily log closed successfully", type: "success" });
+      setAlertInfo({ title: "Show closed", message: "Today's totals are saved.", type: "success" });
     } catch (e: any) {
-      setAlertInfo({ title: "Error", message: e?.message || "Failed to close log", type: "error" });
+      setAlertInfo({ title: "Couldn't close the show", message: e?.message || "Check your connection and try again.", type: "error" });
     } finally {
       setIsClosingLog(false);
     }
@@ -184,147 +226,149 @@ export default function HomeScreen() {
   const handleExpense = () => router.push("/expense");
   const handleTrade = () => router.push("/trade");
 
+  const profitValue = parseFloat(activeLog?.stats?.profit || "0");
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
+    <SafeAreaView style={styles.screen} edges={["top"]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: SPACING.lg }}
+        contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={COLORS.primary}
+            tintColor={COLORS.primaryText}
             colors={[COLORS.primary]}
           />
         }
       >
-        {/* ── HEADER ── */}
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            paddingHorizontal: SPACING.lg,
-            paddingVertical: SPACING.md,
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING.sm }}>
-            <Image
-              source={require("../../assets/rslicon.jpeg")}
-              style={{ width: 44, height: 44, borderRadius: RADIUS.sm }}
-              resizeMode="contain"
+        {/* Header */}
+        <View style={styles.header}>
+          <Image
+            source={require("../../assets/rslicon.jpeg")}
+            style={styles.logo}
+            resizeMode="contain"
+            accessibilityLabel="RSL Cards"
+          />
+          <View style={styles.headerActions}>
+            <IconButton
+              icon="notifications-outline"
+              label="Notifications"
+              badge={unreadCount}
+              onPress={() => setShowNotifications(true)}
             />
-            <Typography variant="label" color={COLORS.zinc400} style={{ fontStyle: 'italic' }}>PRO</Typography>
-          </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING.md }}>
-            <TouchableOpacity onPress={() => setShowNotifications(true)} style={{ position: "relative" }}>
-              <Ionicons name="notifications-outline" size={24} color={COLORS.zinc100} />
-              {unreadCount > 0 && (
-                <View
-                  style={{
-                    position: "absolute",
-                    top: -2,
-                    right: -2,
-                    backgroundColor: COLORS.destructive,
-                    borderRadius: RADIUS.full,
-                    width: 16,
-                    height: 16,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Typography variant="caption" weight="800" color={COLORS.white} style={{ fontSize: 9 }}>
-                    {unreadCount}
-                  </Typography>
-                </View>
-              )}
-            </TouchableOpacity>
-            <TouchableOpacity
+            <Tappable
               onPress={() => router.push("/(tabs)/more")}
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: RADIUS.full,
-                backgroundColor: COLORS.zinc800,
-                alignItems: "center",
-                justifyContent: "center",
-                overflow: "hidden",
-                borderWidth: 1,
-                borderColor: COLORS.border,
-              }}
+              pressScale={0.94}
+              accessibilityLabel="Your account"
+              style={styles.avatarHit}
             >
-              {user?.photoUrl ? (
-                <Image source={{ uri: user.photoUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-              ) : (
-                <Typography variant="body" weight="700" color={COLORS.zinc100}>
-                  {initials}
-                </Typography>
-              )}
-            </TouchableOpacity>
+              <View style={styles.avatar}>
+                {user?.photoUrl ? (
+                  <Image source={{ uri: user.photoUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                ) : (
+                  <Text style={styles.avatarText}>{initials}</Text>
+                )}
+              </View>
+            </Tappable>
           </View>
         </View>
 
-        {/* ── ACTIVE DAILY LOG ── */}
-        <View style={{ paddingHorizontal: SPACING.lg, paddingVertical: SPACING.sm }}>
-          <Surface variant="glass" padding="md">
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: SPACING.sm }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING.xs }}>
-                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: activeLog ? COLORS.success : COLORS.zinc500 }} />
-                <Typography variant="label" color={COLORS.zinc100}>
-                  {activeLog ? activeLog.name : "No Active Log"}
-                </Typography>
-              </View>
-              {!activeLog ? (
-                <TouchableOpacity onPress={() => setShowOpenLogModal(true)}>
-                  <Typography variant="label" color={COLORS.primaryLight}>Open Log</Typography>
-                </TouchableOpacity>
-              ) : (
-                <TouchableOpacity onPress={() => setShowCloseLogModal(true)}>
-                  <Typography variant="label" color={COLORS.destructive}>Close</Typography>
-                </TouchableOpacity>
-              )}
-            </View>
-            
-            {activeLog && (
-              <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: SPACING.xs }}>
-                <View>
-                  <Typography variant="caption" color={COLORS.zinc400}>Money In</Typography>
-                  <Typography variant="body" weight="700" color={COLORS.success}>${activeLog.stats?.moneyIn || "0"}</Typography>
+        {/* Show status */}
+        <View style={styles.section}>
+          <View style={styles.showCard}>
+            {activeLog ? (
+              <>
+                <View style={styles.showTop}>
+                  <View style={{ flex: 1, paddingRight: SPACING.md }}>
+                    <View style={styles.liveRow}>
+                      <View style={[styles.liveDot, { backgroundColor: COLORS.success }]} />
+                      <Text style={[styles.liveText, { color: COLORS.success }]}>Live</Text>
+                    </View>
+                    <Text style={styles.showName} numberOfLines={1}>
+                      {activeLog.name}
+                    </Text>
+                  </View>
+                  <SmallButton label="Close show" onPress={() => setShowCloseLogModal(true)} />
                 </View>
-                <View>
-                  <Typography variant="caption" color={COLORS.zinc400}>Money Out</Typography>
-                  <Typography variant="body" weight="700" color={COLORS.destructive}>${activeLog.stats?.moneyOut || "0"}</Typography>
+
+                <View style={styles.statsRow}>
+                  <View style={styles.stat}>
+                    <Text style={styles.statLabel}>Money in</Text>
+                    <Text style={[styles.statValue, { color: COLORS.success }]} numberOfLines={1} adjustsFontSizeToFit>
+                      {formatMoney(activeLog.stats?.moneyIn)}
+                    </Text>
+                  </View>
+                  <View style={styles.statDivider} />
+                  <View style={styles.stat}>
+                    <Text style={styles.statLabel}>Money out</Text>
+                    <Text style={[styles.statValue, { color: COLORS.dangerText }]} numberOfLines={1} adjustsFontSizeToFit>
+                      {formatMoney(activeLog.stats?.moneyOut)}
+                    </Text>
+                  </View>
+                  <View style={styles.statDivider} />
+                  <View style={styles.stat}>
+                    <Text style={styles.statLabel}>Profit</Text>
+                    <Text
+                      style={[styles.statValue, { color: profitValue >= 0 ? COLORS.success : COLORS.dangerText }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                    >
+                      {formatMoney(activeLog.stats?.profit)}
+                    </Text>
+                  </View>
                 </View>
-                <View>
-                  <Typography variant="caption" color={COLORS.zinc400}>Profit</Typography>
-                  <Typography variant="body" weight="700" color={COLORS.zinc50}>${activeLog.stats?.profit || "0"}</Typography>
+              </>
+            ) : (
+              <View style={styles.showTop}>
+                <View style={{ flex: 1, paddingRight: SPACING.md }}>
+                  <View style={styles.liveRow}>
+                    <View style={[styles.liveDot, { backgroundColor: COLORS.textMuted }]} />
+                    <Text style={[styles.liveText, { color: COLORS.textMuted }]}>No show running</Text>
+                  </View>
+                  <Text style={styles.showHint}>Start one to track a show's money in and out.</Text>
                 </View>
+                <SmallButton label="Start show" onPress={() => setShowOpenLogModal(true)} />
               </View>
             )}
-          </Surface>
+          </View>
         </View>
 
-        {/* ── WORKFLOW BUTTONS (HERO) ── */}
-        <View style={{ paddingHorizontal: SPACING.lg, marginTop: SPACING.md }}>
-          <View style={{ flexDirection: "row", gap: SPACING.md, marginBottom: SPACING.md }}>
-            <Button
-              label="Buy"
-              variant="primary"
-              size="hero"
+        {/* Buy / Sell */}
+        <View style={[styles.section, { marginTop: SPACING.md }]}>
+          <View style={styles.tileRow}>
+            <Tappable
               onPress={handleBuy}
-              style={{ flex: 1 }}
-            />
-            <Button
-              label="Sell"
-              variant="destructive"
-              size="hero"
+              haptic="press"
+              accessibilityLabel="Buy a card"
+              style={[styles.tile, { backgroundColor: COLORS.primary }]}
+            >
+              <View style={styles.tileIcon}>
+                <Ionicons name="cart-outline" size={ICON_SIZE.lg} color={COLORS.white} />
+              </View>
+              <View>
+                <Text style={styles.tileLabel}>Buy</Text>
+                <Text style={styles.tileHint}>Scan a card</Text>
+              </View>
+            </Tappable>
+            <Tappable
               onPress={handleSell}
-              style={{ flex: 1 }}
-            />
+              haptic="press"
+              accessibilityLabel="Sell a card"
+              style={[styles.tile, { backgroundColor: COLORS.brand }]}
+            >
+              <View style={styles.tileIcon}>
+                <Ionicons name="pricetag-outline" size={ICON_SIZE.lg} color={COLORS.white} />
+              </View>
+              <View>
+                <Text style={styles.tileLabel}>Sell</Text>
+                <Text style={styles.tileHint}>Scan a card</Text>
+              </View>
+            </Tappable>
           </View>
           <Button
-            label="Add Expense"
-            variant="outline"
+            label="Add expense"
+            variant="secondary"
             onPress={handleExpense}
             icon="receipt-outline"
             iconPosition="left"
@@ -332,326 +376,200 @@ export default function HomeScreen() {
           />
         </View>
 
-        {/* ── ACTIVE DEAL TABS ── */}
+        {/* Active deals */}
         {tabs.length > 0 && (
-          <View style={{ marginTop: SPACING.xl }}>
-            <Typography variant="label" color={COLORS.zinc500} style={{ paddingHorizontal: SPACING.lg, marginBottom: SPACING.sm }}>
-              ACTIVE DEALS
-            </Typography>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: SPACING.lg, gap: SPACING.md }}>
-              {tabs.map((tab) => (
-                <TouchableOpacity
-                  key={tab.id}
-                  onPress={() => {
-                    useDealTabStore.getState().setActiveTab(tab.id);
-                    router.push(tab.type === "buy" ? "/buy/comps" : "/sell/price");
-                  }}
-                >
-                  <Surface variant="glass" padding="md" style={{ width: 180 }}>
-                    <Typography variant="body" weight="600" numberOfLines={1} style={{ marginBottom: SPACING.xs }}>
-                      {tab.cardData?.player_name || "Unknown Card"}
-                    </Typography>
-                    <Typography variant="caption" color={COLORS.zinc400}>
-                      Step {tab.step}/5 · {tab.type.toUpperCase()}
-                    </Typography>
-                    <TouchableOpacity style={{ position: "absolute", top: SPACING.sm, right: SPACING.sm, padding: 4 }} onPress={() => removeTab(tab.id)}>
-                      <Ionicons name="close" size={16} color={COLORS.zinc400} />
-                    </TouchableOpacity>
-                  </Surface>
-                </TouchableOpacity>
+          <View>
+            <View style={styles.section}>
+              <SectionLabel>Active deals</SectionLabel>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dealsRow}>
+              {tabs.map((tab, i) => (
+                <FadeInView key={tab.id} index={i}>
+                  <Tappable
+                    onPress={() => {
+                      useDealTabStore.getState().setActiveTab(tab.id);
+                      router.push(tab.type === "buy" ? "/buy/comps" : "/sell/price");
+                    }}
+                    accessibilityLabel={`Continue ${tab.type} deal for ${tab.cardData?.player_name || "card"}`}
+                    style={styles.dealCard}
+                  >
+                    <Text style={styles.dealTitle} numberOfLines={1}>
+                      {tab.cardData?.player_name || "Unknown card"}
+                    </Text>
+                    <Text style={styles.dealMeta}>
+                      {tab.type === "buy" ? "Buy" : "Sell"} · Step {tab.step} of 5
+                    </Text>
+                    <IconButton
+                      icon="close"
+                      label="Remove deal"
+                      size={ICON_SIZE.sm}
+                      color={COLORS.textMuted}
+                      onPress={() => removeTab(tab.id)}
+                      style={styles.dealClose}
+                    />
+                  </Tappable>
+                </FadeInView>
               ))}
             </ScrollView>
           </View>
         )}
 
-        {/* ── TODAY'S ACTIVITY ── */}
-        <View style={{ marginHorizontal: SPACING.lg, marginTop: SPACING.xl }}>
-          <Typography variant="label" color={COLORS.zinc500} style={{ marginBottom: SPACING.sm }}>
-            TODAY'S ACTIVITY
-          </Typography>
+        {/* Today's activity */}
+        <View style={styles.section}>
+          <SectionLabel>Today's activity</SectionLabel>
           {todayActivity && todayActivity.length > 0 ? (
-            <Surface padding="none" variant="elevated">
-              {todayActivity.map((tx, i) => (
-                <View
-                  key={tx.id}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    padding: SPACING.md,
-                    borderBottomWidth: i < todayActivity.length - 1 ? 1 : 0,
-                    borderBottomColor: COLORS.border,
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: RADIUS.sm,
-                      backgroundColor:
-                        tx.type === "buy"
-                          ? 'rgba(79,70,229,0.15)'
-                          : tx.type === "expense"
-                          ? 'rgba(245,158,11,0.15)'
-                          : tx.type === "trade"
-                          ? 'rgba(0,200,83,0.15)'
-                          : 'rgba(225,29,72,0.15)',
-                      alignItems: "center",
-                      justifyContent: "center",
-                      marginRight: SPACING.md,
-                    }}
-                  >
-                    <Typography
-                      variant="body"
-                      weight="800"
-                      color={
-                        tx.type === "buy"
-                          ? COLORS.primaryLight
-                          : tx.type === "expense"
-                          ? COLORS.warning
-                          : tx.type === "trade"
-                          ? "#00C853"
-                          : COLORS.destructive
-                      }
-                    >
-                      {tx.type === "buy" ? "B" : tx.type === "sell" ? "S" : tx.type === "expense" ? "E" : "TR"}
-                    </Typography>
-                  </View>
-                  <View style={{ flex: 1, paddingRight: 8 }}>
-                    <Typography variant="body" weight="600" numberOfLines={1}>
-                      {tx.playerName || (tx.type === "trade" ? "Trade Transaction" : "Activity")}
-                    </Typography>
-                    <Typography variant="caption" color={COLORS.zinc500} style={{ marginTop: 2 }}>
-                      {[
-                        fmtActivityTime(tx.time),
-                        formatChannelName(tx.channel),
-                        formatPaymentMethodName(tx.paymentMethod),
-                        tx.type === "trade" ? "Trade" : null
-                      ].filter(Boolean).join(" · ")}
-                    </Typography>
-                  </View>
-                  <View style={{ alignItems: "flex-end", flexDirection: "row", gap: 8 }}>
-                    <View style={{ alignItems: "flex-end" }}>
-                      <Typography variant="body" weight="700" color={tx.type === "trade" ? "#00C853" : COLORS.text}>
-                        {tx.type === "trade"
-                          ? tx.price.startsWith("+") || tx.price.startsWith("-") || tx.price === "Straight Trade"
-                            ? tx.price
-                            : `$${tx.price}`
-                          : `$${tx.price}`}
-                      </Typography>
-                      {tx.profit && (
-                        <Typography variant="caption" weight="600" color={parseFloat(tx.profit) >= 0 ? COLORS.success : COLORS.destructive} style={{ marginTop: 2 }}>
-                          {parseFloat(tx.profit) >= 0 ? "+" : ""}${tx.profit}
-                        </Typography>
-                      )}
-                    </View>
-                    <TouchableOpacity
+            <View style={styles.listCard}>
+              {todayActivity.map((tx, i) => {
+                const meta = ACTIVITY_ICON[tx.type] ?? ACTIVITY_ICON.expense;
+                const isTradeText =
+                  tx.type === "trade" &&
+                  (tx.price.startsWith("+") || tx.price.startsWith("-") || tx.price === "Straight Trade");
+                const amount = isTradeText ? tx.price : formatMoney(tx.price);
+                const profit = tx.profit ? parseFloat(tx.profit) : null;
+                const title = tx.playerName || (tx.type === "trade" ? "Trade" : "Activity");
+                return (
+                  <FadeInView key={tx.id} index={i}>
+                    <Tappable
                       onPress={() => setEditingTx(tx as TransactionToEdit)}
-                      style={{ padding: 4, justifyContent: "center" }}
+                      pressScale={0.98}
+                      hitSlop={0}
+                      accessibilityLabel={`${meta.label}: ${title}, ${amount}`}
+                      accessibilityHint="Opens this entry to edit it"
+                      style={[styles.activityRow, i < todayActivity.length - 1 && styles.rowDivider]}
                     >
-                      <Ionicons name="pencil-outline" size={16} color="#FFB300" />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              ))}
-            </Surface>
+                      <View style={[styles.activityIcon, { backgroundColor: meta.bg }]}>
+                        <Ionicons name={meta.icon} size={ICON_SIZE.md} color={meta.color} />
+                      </View>
+                      <View style={styles.activityBody}>
+                        <Text style={styles.activityTitle} numberOfLines={1}>
+                          {title}
+                        </Text>
+                        <Text style={styles.activityMeta}>
+                          {[
+                            fmtActivityTime(tx.time),
+                            formatChannelName(tx.channel),
+                            formatPaymentMethodName(tx.paymentMethod),
+                            tx.type === "trade" ? "Trade" : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </Text>
+                      </View>
+                      <View style={styles.activityAmounts}>
+                        <Text
+                          style={[styles.activityAmount, tx.type === "trade" && { color: COLORS.success }]}
+                          numberOfLines={1}
+                        >
+                          {amount}
+                        </Text>
+                        {profit !== null && !isNaN(profit) && (
+                          <Text
+                            style={[styles.activityProfit, { color: profit >= 0 ? COLORS.success : COLORS.dangerText }]}
+                          >
+                            {formatSignedMoney(profit, false)}
+                          </Text>
+                        )}
+                      </View>
+                    </Tappable>
+                  </FadeInView>
+                );
+              })}
+            </View>
           ) : (
-            <Surface padding="lg" variant="elevated" style={{ alignItems: "center", justifyContent: "center", paddingVertical: SPACING.xl }}>
-              <View
-                style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: RADIUS.full,
-                  backgroundColor: COLORS.zinc800,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  marginBottom: SPACING.sm,
-                }}
-              >
-                <Ionicons name="receipt-outline" size={24} color={COLORS.zinc500} />
-              </View>
-              <Typography variant="body" weight="600" color={COLORS.zinc300} style={{ textAlign: "center" }}>
-                No transactions today
-              </Typography>
-              <Typography variant="caption" color={COLORS.zinc500} style={{ textAlign: "center", marginTop: 4 }}>
-                Purchases, sales, trades & expenses will appear here.
-              </Typography>
-            </Surface>
+            <EmptyState
+              icon="receipt-outline"
+              title="Nothing recorded today"
+              message="Buys, sales, trades and expenses show up here as you log them."
+            />
           )}
         </View>
       </ScrollView>
 
+      {/* Notifications preview */}
       <Modal visible={showNotifications} transparent={true} animationType="fade" onRequestClose={() => setShowNotifications(false)}>
         <TouchableWithoutFeedback onPress={() => setShowNotifications(false)}>
-          <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }}>
+          <View style={styles.scrim}>
             <TouchableWithoutFeedback>
-              <View
-                style={{
-                  position: "absolute",
-                  top: 70,
-                  right: SPACING.lg,
-                  width: 320,
-                  backgroundColor: COLORS.surface,
-                  borderRadius: RADIUS.lg,
-                  padding: SPACING.md,
-                  borderWidth: 1,
-                  borderColor: COLORS.border,
-                  ...SHADOWS.lg,
-                }}
-              >
-                <Typography variant="h3" weight="800" style={{ marginBottom: SPACING.md }}>
-                  Notifications
-                </Typography>
+              <View style={styles.notifSheet}>
+                <Text style={styles.sheetTitle}>Notifications</Text>
                 {notifications.length === 0 ? (
-                  <Typography variant="body" color={COLORS.zinc400} style={{ paddingVertical: SPACING.sm }}>
-                    No new notifications
-                  </Typography>
+                  <Text style={styles.sheetEmpty}>You're all caught up.</Text>
                 ) : (
-                  notifications.slice(0, 5).map((n, idx) => (
-                    <TouchableOpacity
-                      key={n.id}
-                      style={{
-                        flexDirection: "row",
-                        gap: SPACING.sm,
-                        paddingVertical: SPACING.md,
-                        borderTopWidth: idx > 0 ? 1 : 0,
-                        borderTopColor: COLORS.border,
-                      }}
-                    >
-                      <View
-                        style={{
-                          width: 40,
-                          height: 40,
-                          borderRadius: RADIUS.full,
-                          backgroundColor: n.type === "sale" ? "rgba(16,185,129,0.15)" : "rgba(245,158,11,0.15)",
-                          alignItems: "center",
-                          justifyContent: "center",
-                        }}
-                      >
-                        <Ionicons name={n.type === "sale" ? "cash-outline" : "warning-outline"} size={20} color={n.type === "sale" ? COLORS.success : COLORS.warning} />
+                  notifications.slice(0, 5).map((n, idx) => {
+                    const cfg = NOTIFICATION_ICON[n.type] ?? NOTIFICATION_FALLBACK;
+                    return (
+                      <View key={n.id} style={[styles.notifRow, idx > 0 && styles.notifRowDivider]}>
+                        <View style={[styles.notifIcon, { backgroundColor: tint(cfg.color) }]}>
+                          <Ionicons name={cfg.icon} size={ICON_SIZE.md} color={cfg.color} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.notifTitle} numberOfLines={1}>
+                            {n.title}
+                          </Text>
+                          <Text style={styles.notifBody} numberOfLines={2}>
+                            {n.body || n.message}
+                          </Text>
+                          <Text style={styles.notifTime}>{fmtNotificationTime(n.createdAt || n.created_at)}</Text>
+                        </View>
                       </View>
-                      <View style={{ flex: 1 }}>
-                        <Typography variant="body" weight="700" style={{ marginBottom: SPACING.xs }} numberOfLines={1}>
-                          {n.title}
-                        </Typography>
-                        <Typography variant="caption" color={COLORS.zinc400} numberOfLines={2}>
-                          {n.body || n.message}
-                        </Typography>
-                        <Typography variant="caption" color={COLORS.zinc500} style={{ fontSize: 10, marginTop: 4 }}>
-                          {(() => {
-                            const raw = n.createdAt || n.created_at;
-                            if (!raw) return "";
-                            const d = new Date(raw);
-                            if (isNaN(d.getTime())) return "";
-                            const day = d.getDate();
-                            const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-                            const month = monthNames[d.getMonth()];
-                            const year = d.getFullYear();
-                            let hours = d.getHours();
-                            const minutes = d.getMinutes().toString().padStart(2, "0");
-                            const ampm = hours >= 12 ? "PM" : "AM";
-                            hours = hours % 12 || 12;
-                            const formattedHours = hours.toString().padStart(2, "0");
-                            return `${day} ${month}, ${year} at ${formattedHours}:${minutes} ${ampm}`;
-                          })()}
-                        </Typography>
-                      </View>
-                    </TouchableOpacity>
-                  ))
+                    );
+                  })
                 )}
-                <TouchableOpacity
-                  style={{
-                    marginTop: SPACING.md,
-                    paddingTop: SPACING.md,
-                    borderTopWidth: 1,
-                    borderTopColor: COLORS.border,
-                    alignItems: "center",
-                  }}
+                <Tappable
+                  style={styles.viewAll}
                   onPress={() => {
                     setShowNotifications(false);
                     router.push("/notifications");
                   }}
                 >
-                  <Typography variant="label" color={COLORS.primary}>
-                    View All
-                  </Typography>
-                </TouchableOpacity>
+                  <Text style={styles.viewAllText}>View all</Text>
+                </Tappable>
               </View>
             </TouchableWithoutFeedback>
           </View>
         </TouchableWithoutFeedback>
       </Modal>
 
-      {/* ── OPEN LOG MODAL ── */}
+      {/* Start show */}
       <Modal visible={showOpenLogModal} transparent={true} animationType="fade" onRequestClose={() => setShowOpenLogModal(false)}>
         <TouchableWithoutFeedback onPress={() => setShowOpenLogModal(false)}>
-          <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", alignItems: "center" }}>
+          <View style={[styles.scrim, styles.centered]}>
             <TouchableWithoutFeedback>
-              <View
-                style={{
-                  width: '85%',
-                  backgroundColor: COLORS.surface,
-                  borderRadius: RADIUS.lg,
-                  padding: SPACING.xl,
-                  borderWidth: 1,
-                  borderColor: COLORS.border,
-                  ...SHADOWS.lg,
-                }}
-              >
-                <Typography variant="h3" weight="800" style={{ marginBottom: SPACING.md }}>
-                  Start a Daily Log
-                </Typography>
+              <View style={styles.dialog}>
+                <Text style={styles.dialogTitle}>Start a show</Text>
+                <Text style={styles.dialogText}>Everything you buy, sell and spend is added to this show until you close it.</Text>
 
-                <Typography variant="label" color={COLORS.zinc400} style={{ marginBottom: SPACING.xs }}>
-                  LOG NAME *
-                </Typography>
+                <Text style={styles.fieldLabel}>Show name</Text>
                 <TextInput
-                  placeholder="e.g., Dallas Card Show - Day 1"
-                  placeholderTextColor={COLORS.zinc600}
-                  style={{
-                    backgroundColor: COLORS.background,
-                    color: COLORS.white,
-                    padding: SPACING.md,
-                    borderRadius: RADIUS.sm,
-                    borderWidth: 1,
-                    borderColor: COLORS.border,
-                    marginBottom: SPACING.lg,
-                  }}
+                  placeholder="Dallas Card Show, day 1"
+                  placeholderTextColor={COLORS.textMuted}
+                  style={styles.input}
                   value={logName}
                   onChangeText={setLogName}
                 />
 
-                <Typography variant="label" color={COLORS.zinc400} style={{ marginBottom: SPACING.xs }}>
-                  STARTING CASH
-                </Typography>
+                <Text style={[styles.fieldLabel, { marginTop: SPACING.md }]}>Starting cash (optional)</Text>
                 <TextInput
-                  placeholder="e.g., 500"
-                  placeholderTextColor={COLORS.zinc600}
+                  placeholder="500"
+                  placeholderTextColor={COLORS.textMuted}
                   keyboardType="numeric"
-                  style={{
-                    backgroundColor: COLORS.background,
-                    color: COLORS.white,
-                    padding: SPACING.md,
-                    borderRadius: RADIUS.sm,
-                    borderWidth: 1,
-                    borderColor: COLORS.border,
-                    marginBottom: SPACING.xl,
-                  }}
+                  style={[styles.input, TYPE.tabular]}
                   value={startingCash}
                   onChangeText={setStartingCash}
                 />
 
-                <View style={{ flexDirection: "row", gap: SPACING.md }}>
+                <View style={styles.dialogActions}>
                   <Button
                     label="Cancel"
-                    variant="outline"
+                    variant="secondary"
                     onPress={() => setShowOpenLogModal(false)}
                     style={{ flex: 1 }}
                   />
                   <Button
-                    label={isCreatingLog ? "Starting..." : "Start Log"}
+                    label="Start show"
                     variant="primary"
                     onPress={handleCreateLog}
-                    disabled={isCreatingLog}
+                    loading={isCreatingLog}
                     style={{ flex: 1 }}
                   />
                 </View>
@@ -661,42 +579,29 @@ export default function HomeScreen() {
         </TouchableWithoutFeedback>
       </Modal>
 
-      {/* ── CLOSE LOG MODAL ── */}
+      {/* Close show */}
       <Modal visible={showCloseLogModal} transparent={true} animationType="fade" onRequestClose={() => setShowCloseLogModal(false)}>
         <TouchableWithoutFeedback onPress={() => setShowCloseLogModal(false)}>
-          <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", alignItems: "center" }}>
+          <View style={[styles.scrim, styles.centered]}>
             <TouchableWithoutFeedback>
-              <View
-                style={{
-                  width: '85%',
-                  backgroundColor: COLORS.surface,
-                  borderRadius: RADIUS.lg,
-                  padding: SPACING.xl,
-                  borderWidth: 1,
-                  borderColor: COLORS.border,
-                  ...SHADOWS.lg,
-                }}
-              >
-                <Typography variant="h3" weight="800" style={{ marginBottom: SPACING.md }}>
-                  Close Daily Log
-                </Typography>
+              <View style={styles.dialog}>
+                <Text style={styles.dialogTitle}>Close this show?</Text>
+                <Text style={styles.dialogText}>
+                  Closing "{activeLog?.name}" saves today's totals. New activity won't be added to it.
+                </Text>
 
-                <Typography variant="body" color={COLORS.zinc400} style={{ marginBottom: SPACING.xl, lineHeight: 22 }}>
-                  Are you sure you want to close your daily log "{activeLog?.name}"? This will finalize your stats for today.
-                </Typography>
-
-                <View style={{ flexDirection: "row", gap: SPACING.md }}>
+                <View style={styles.dialogActions}>
                   <Button
                     label="Cancel"
-                    variant="outline"
+                    variant="secondary"
                     onPress={() => setShowCloseLogModal(false)}
                     style={{ flex: 1 }}
                   />
                   <Button
-                    label={isClosingLog ? "Closing..." : "Close Log"}
+                    label="Close show"
                     variant="destructive"
                     onPress={handleCloseLog}
-                    disabled={isClosingLog}
+                    loading={isClosingLog}
                     style={{ flex: 1 }}
                   />
                 </View>
@@ -706,54 +611,33 @@ export default function HomeScreen() {
         </TouchableWithoutFeedback>
       </Modal>
 
-      {/* ── CUSTOM ALERT MODAL ── */}
+      {/* Result message */}
       <Modal visible={!!alertInfo} transparent={true} animationType="fade" onRequestClose={() => setAlertInfo(null)}>
         <TouchableWithoutFeedback onPress={() => setAlertInfo(null)}>
-          <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", alignItems: "center" }}>
+          <View style={[styles.scrim, styles.centered]}>
             <TouchableWithoutFeedback>
-              <View
-                style={{
-                  width: '85%',
-                  backgroundColor: COLORS.surface,
-                  borderRadius: RADIUS.lg,
-                  padding: SPACING.xl,
-                  borderWidth: 1,
-                  borderColor: COLORS.border,
-                  ...SHADOWS.lg,
-                  alignItems: "center"
-                }}
-              >
+              <View style={[styles.dialog, { alignItems: "center" }]}>
                 <View
-                  style={{
-                    width: 48,
-                    height: 48,
-                    borderRadius: 24,
-                    backgroundColor: alertInfo?.type === 'success' ? 'rgba(16,185,129,0.15)' : 'rgba(225,29,72,0.15)',
-                    alignItems: "center",
-                    justifyContent: "center",
-                    marginBottom: SPACING.md
-                  }}
+                  style={[
+                    styles.alertIcon,
+                    { backgroundColor: tint(alertInfo?.type === "success" ? COLORS.success : COLORS.dangerText) },
+                  ]}
                 >
-                  <Ionicons 
-                    name={alertInfo?.type === 'success' ? "checkmark-circle" : "alert-circle"} 
-                    size={28} 
-                    color={alertInfo?.type === 'success' ? COLORS.success : COLORS.destructive} 
+                  <Ionicons
+                    name={alertInfo?.type === "success" ? "checkmark" : "alert-circle-outline"}
+                    size={ICON_SIZE.lg}
+                    color={alertInfo?.type === "success" ? COLORS.success : COLORS.dangerText}
                   />
                 </View>
-                
-                <Typography variant="h3" weight="800" style={{ marginBottom: SPACING.sm, textAlign: "center" }}>
-                  {alertInfo?.title}
-                </Typography>
 
-                <Typography variant="body" color={COLORS.zinc400} style={{ marginBottom: SPACING.xl, textAlign: "center", lineHeight: 22 }}>
-                  {alertInfo?.message}
-                </Typography>
+                <Text style={[styles.dialogTitle, { textAlign: "center" }]}>{alertInfo?.title}</Text>
+                <Text style={[styles.dialogText, { textAlign: "center" }]}>{alertInfo?.message}</Text>
 
                 <Button
-                  label="Okay"
-                  variant="outline"
+                  label="OK"
+                  variant="secondary"
                   onPress={() => setAlertInfo(null)}
-                  style={{ width: '100%' }}
+                  style={{ width: "100%", marginTop: SPACING.sm }}
                 />
               </View>
             </TouchableWithoutFeedback>
@@ -770,3 +654,205 @@ export default function HomeScreen() {
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: COLORS.background },
+  // Leaves room for the floating "Ask RSL" button above the tab bar.
+  scrollContent: { paddingBottom: 140 },
+  section: { paddingHorizontal: 20 },
+
+  // Header
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingLeft: 20,
+    paddingRight: 12,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.md,
+  },
+  logo: { width: 40, height: 40, borderRadius: RADIUS.sm },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 4 },
+  avatarHit: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: COLORS.surfaceRaised,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  avatarText: { ...TYPE.subhead, fontWeight: "600", color: COLORS.text },
+
+  // Show status card
+  showCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.md,
+  },
+  showTop: { flexDirection: "row", alignItems: "center" },
+  liveRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  liveDot: { width: 8, height: 8, borderRadius: 4 },
+  liveText: { ...TYPE.caption, fontWeight: "600" },
+  showName: { ...TYPE.headline, color: COLORS.text, marginTop: 2 },
+  showHint: { ...TYPE.footnote, color: COLORS.textMuted, marginTop: 4 },
+  smallButton: {
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.surfaceRaised,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  smallButtonText: { ...TYPE.subhead, fontWeight: "600", color: COLORS.text },
+  statsRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    marginTop: SPACING.md,
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  stat: { flex: 1 },
+  statDivider: { width: 1, backgroundColor: COLORS.border, marginHorizontal: 12 },
+  statLabel: { ...TYPE.caption, color: COLORS.textMuted },
+  statValue: { ...TYPE.title3, ...TYPE.tabular, color: COLORS.text, marginTop: 2 },
+
+  // Buy / Sell tiles
+  tileRow: { flexDirection: "row", gap: 12, marginBottom: 12 },
+  tile: {
+    flex: 1,
+    height: 132,
+    borderRadius: RADIUS.lg,
+    padding: SPACING.md,
+    justifyContent: "space-between",
+  },
+  tileIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.16)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tileLabel: { ...TYPE.title2, color: COLORS.white },
+  tileHint: { ...TYPE.footnote, color: "rgba(255,255,255,0.8)", marginTop: 2 },
+
+  // Active deals
+  dealsRow: { paddingHorizontal: 20, gap: 12 },
+  dealCard: {
+    width: 184,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 14,
+    paddingLeft: SPACING.md,
+    paddingRight: 40,
+  },
+  dealTitle: { ...TYPE.callout, fontWeight: "600", color: COLORS.text },
+  dealMeta: { ...TYPE.footnote, color: COLORS.textMuted, marginTop: 2 },
+  dealClose: { position: "absolute", top: 2, right: 2 },
+
+  // Activity list
+  listCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: "hidden",
+  },
+  activityRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 64,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.md,
+    gap: 12,
+  },
+  rowDivider: { borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  activityIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  activityBody: { flex: 1 },
+  activityTitle: { ...TYPE.callout, fontWeight: "600", color: COLORS.text },
+  activityMeta: { ...TYPE.footnote, color: COLORS.textMuted, marginTop: 2 },
+  activityAmounts: { alignItems: "flex-end", maxWidth: 140 },
+  activityAmount: { ...TYPE.callout, ...TYPE.tabular, fontWeight: "600", color: COLORS.text },
+  activityProfit: { ...TYPE.footnote, ...TYPE.tabular, fontWeight: "500", marginTop: 2 },
+
+  // Modals
+  scrim: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)" },
+  centered: { justifyContent: "center", alignItems: "center" },
+  notifSheet: {
+    position: "absolute",
+    top: 70,
+    right: 20,
+    width: 320,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    paddingTop: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.lg,
+  },
+  sheetTitle: { ...TYPE.headline, color: COLORS.text, marginBottom: 4 },
+  sheetEmpty: { ...TYPE.subhead, color: COLORS.textMuted, paddingVertical: 12 },
+  notifRow: { flexDirection: "row", gap: 12, paddingVertical: 12 },
+  notifRowDivider: { borderTopWidth: 1, borderTopColor: COLORS.border },
+  notifIcon: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  notifTitle: { ...TYPE.subhead, fontWeight: "600", color: COLORS.text },
+  notifBody: { ...TYPE.footnote, color: COLORS.textSecondary, marginTop: 2 },
+  notifTime: { ...TYPE.caption, color: COLORS.textMuted, marginTop: 4 },
+  viewAll: {
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  viewAllText: { ...TYPE.subhead, fontWeight: "600", color: COLORS.primaryText },
+  dialog: {
+    width: "85%",
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.xl,
+    padding: SPACING.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.lg,
+  },
+  dialogTitle: { ...TYPE.title3, color: COLORS.text, marginBottom: 6 },
+  dialogText: { ...TYPE.subhead, color: COLORS.textSecondary, marginBottom: SPACING.lg },
+  dialogActions: { flexDirection: "row", gap: 12, marginTop: SPACING.lg },
+  fieldLabel: { ...TYPE.footnote, fontWeight: "600", color: COLORS.textSecondary, marginBottom: 6 },
+  input: {
+    height: 48,
+    backgroundColor: COLORS.background,
+    color: COLORS.text,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...TYPE.body,
+  },
+  alertIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: SPACING.md,
+  },
+});

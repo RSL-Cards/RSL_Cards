@@ -1,22 +1,39 @@
 import React, { useEffect } from "react";
-import { View, Text, StyleSheet, TouchableOpacity, Dimensions, Animated } from "react-native";
+import { View, Text, StyleSheet, Dimensions, Animated } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNotificationStore, NotificationEvent } from "../stores/useNotificationStore";
 import { Ionicons } from "@expo/vector-icons";
 
+import { COLORS, ICON_SIZE, MOTION, RADIUS, TYPE } from "../constants/theme";
+import { IconButton } from "./ui/IconButton";
 const { width } = Dimensions.get("window");
 
 const getIcon = (type: string, status?: string) => {
   if (status === "processing" || status === "progress") {
-    return <Ionicons name="sync-circle" size={24} color="#3b82f6" />;
+    return <Ionicons name="sync-circle" size={ICON_SIZE.lg} color={COLORS.primaryText} />;
   }
   if (status === "completed" || type === "success") {
-    return <Ionicons name="checkmark-circle" size={24} color="#10b981" />;
+    return <Ionicons name="checkmark-circle" size={ICON_SIZE.lg} color={COLORS.success} />;
   }
   if (status === "failed" || type === "error") {
-    return <Ionicons name="close-circle" size={24} color="#ef4444" />;
+    return <Ionicons name="alert-circle" size={ICON_SIZE.lg} color={COLORS.dangerText} />;
   }
-  return <Ionicons name="information-circle" size={24} color="#3b82f6" />;
+  return <Ionicons name="information-circle" size={ICON_SIZE.lg} color={COLORS.primaryText} />;
 };
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Dec 5, 2026 · 4:17 PM", or "" when the date is missing or invalid. */
+function formatWhen(raw?: string | number | Date | null) {
+  if (!raw) return "";
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return "";
+  let hours = d.getHours();
+  const minutes = d.getMinutes().toString().padStart(2, "0");
+  const ampm = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12 || 12;
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()} · ${hours}:${minutes} ${ampm}`;
+}
 
 const NotificationItem = ({ notification }: { notification: NotificationEvent }) => {
   const dismissToast = useNotificationStore((state) => state.dismissToast);
@@ -31,22 +48,24 @@ const NotificationItem = ({ notification }: { notification: NotificationEvent })
   }, [notification, dismissToast]);
 
   const fadeAnim = React.useRef(new Animated.Value(0)).current;
-  const slideAnim = React.useRef(new Animated.Value(-20)).current;
+  const slideAnim = React.useRef(new Animated.Value(-12)).current;
 
   useEffect(() => {
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 300,
+        duration: MOTION.base,
         useNativeDriver: true,
       }),
       Animated.timing(slideAnim, {
         toValue: 0,
-        duration: 300,
+        duration: MOTION.base,
         useNativeDriver: true,
       })
     ]).start();
   }, [fadeAnim, slideAnim]);
+
+  const when = formatWhen(notification.createdAt || notification.created_at);
 
   return (
     <Animated.View
@@ -54,6 +73,8 @@ const NotificationItem = ({ notification }: { notification: NotificationEvent })
         styles.toastContainer,
         { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }
       ]}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
     >
       <View style={styles.iconContainer}>
         {getIcon(notification.type, notification.status)}
@@ -63,43 +84,29 @@ const NotificationItem = ({ notification }: { notification: NotificationEvent })
           <Text style={styles.titleText}>{notification.title}</Text>
         ) : null}
         <Text style={styles.messageText}>{notification.message || notification.body}</Text>
-        <Text style={{ fontSize: 10, color: "#6b7280", marginTop: 2 }}>
-          {(() => {
-            const raw = notification.createdAt || notification.created_at;
-            if (!raw) return "";
-            const d = new Date(raw);
-            if (isNaN(d.getTime())) return "";
-            const day = d.getDate();
-            const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-            const month = monthNames[d.getMonth()];
-            const year = d.getFullYear();
-            let hours = d.getHours();
-            const minutes = d.getMinutes().toString().padStart(2, "0");
-            const ampm = hours >= 12 ? "PM" : "AM";
-            hours = hours % 12 || 12;
-            const formattedHours = hours.toString().padStart(2, "0");
-            return `${day} ${month}, ${year} at ${formattedHours}:${minutes} ${ampm}`;
-          })()}
-        </Text>
+        {when ? <Text style={styles.timeText}>{when}</Text> : null}
       </View>
-      <TouchableOpacity
-        style={styles.closeButton}
+      <IconButton
+        icon="close"
+        label="Dismiss notification"
         onPress={() => dismissToast(notification.id)}
-      >
-        <Ionicons name="close" size={20} color="#9ca3af" />
-      </TouchableOpacity>
+        color={COLORS.textSecondary}
+        size={ICON_SIZE.md}
+        style={styles.closeButton}
+      />
     </Animated.View>
   );
 };
 
 export function NotificationToaster() {
+  const insets = useSafeAreaInsets();
   const notifications = useNotificationStore((state) => state.notifications);
   const visibleToasts = notifications.filter((n) => !n.dismissedToast);
 
   if (visibleToasts.length === 0) return null;
 
   return (
-    <View style={styles.container} pointerEvents="box-none">
+    <View style={[styles.container, { top: Math.max(insets.top + 8, 50) }]} pointerEvents="box-none">
       {visibleToasts.map((notif) => (
         <NotificationItem key={notif.id} notification={notif} />
       ))}
@@ -118,39 +125,48 @@ const styles = StyleSheet.create({
   },
   toastContainer: {
     width: width - 32,
-    backgroundColor: "rgba(255, 255, 255, 0.95)",
-    borderRadius: 16,
-    padding: 16,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 12,
+    paddingLeft: 14,
+    paddingRight: 4,
     flexDirection: "row",
-    alignItems: "center",
-    shadowColor: "#000",
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
+    alignItems: "flex-start",
+    shadowColor: COLORS.black,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 8,
     marginBottom: 8,
   },
   iconContainer: {
     marginRight: 12,
+    paddingTop: 2,
   },
   textContainer: {
     flex: 1,
+    paddingTop: 2,
   },
   titleText: {
-    fontSize: 14,
+    ...TYPE.subhead,
     fontWeight: "600",
-    color: "#1f2937",
+    color: COLORS.text,
     marginBottom: 2,
   },
   messageText: {
-    fontSize: 13,
-    color: "#4b5563",
+    ...TYPE.footnote,
+    color: COLORS.textSecondary,
+  },
+  timeText: {
+    ...TYPE.caption,
+    fontWeight: "400",
+    color: COLORS.textMuted,
+    marginTop: 4,
   },
   closeButton: {
-    padding: 4,
-    marginLeft: 8,
+    marginTop: -8,
+    marginLeft: 4,
   },
 });

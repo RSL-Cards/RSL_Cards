@@ -2,8 +2,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useState, useEffect } from "react";
 import {
   View,
+  Text,
   ScrollView,
-  TouchableOpacity,
   Switch,
   StyleSheet,
   ActivityIndicator,
@@ -14,9 +14,10 @@ import { Ionicons } from "@expo/vector-icons";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../src/lib/apiClient";
 import Toast from "react-native-toast-message";
-import { COLORS, SPACING, RADIUS } from "../../src/constants/theme";
-import { Typography } from "../../src/components/ui/Typography";
-import { Surface } from "../../src/components/ui/Surface";
+import { COLORS, SPACING, RADIUS, TYPE, ICON_SIZE } from "../../src/constants/theme";
+import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
+import { SectionLabel } from "../../src/components/ui/SectionLabel";
+import { Skeleton } from "../../src/components/ui/Skeleton";
 
 interface ChannelPrefs {
   push: boolean;
@@ -43,54 +44,54 @@ const DEFAULT_PREFS: NotificationPreferences = {
 
 const SECTIONS = [
   {
-    title: "OPERATIONAL ALERTS",
+    title: "Alerts",
     items: [
       {
         key: "priceSpikes" as keyof NotificationPreferences,
         icon: "trending-up-outline" as const,
-        iconColor: "#FFD700",
-        label: "Price Spikes (>10%)",
-        description: "Instant alert when a card in your inventory spikes 10%+ in market value.",
+        iconColor: COLORS.primaryText,
+        label: "Price jumps",
+        description: "When a card you own goes up 10% or more in value.",
       },
       {
         key: "inventoryAging" as keyof NotificationPreferences,
         icon: "time-outline" as const,
-        iconColor: "#FFB300",
-        label: "Inventory Aging (>60 Days)",
-        description: "Alerts for cards sitting in inventory for over 60 days.",
+        iconColor: COLORS.warning,
+        label: "Cards sitting too long",
+        description: "When a card has been in your inventory for more than 60 days.",
       },
       {
         key: "failedSync" as keyof NotificationPreferences,
         icon: "cloud-offline-outline" as const,
-        iconColor: "#E8001C",
-        label: "Failed Marketplace Sync",
-        description: "Notified when a listing fails to sync to eBay.",
+        iconColor: COLORS.dangerText,
+        label: "eBay listing problems",
+        description: "When a listing doesn't make it to eBay.",
       },
     ],
   },
   {
-    title: "SALES & PERFORMANCE REPORTS",
+    title: "Sales and reports",
     items: [
       {
         key: "newSales" as keyof NotificationPreferences,
         icon: "cash-outline" as const,
-        iconColor: "#00C853",
-        label: "New Sales & Payouts",
-        description: "Instant notification when a card is sold or a payout is received.",
+        iconColor: COLORS.success,
+        label: "New sales and payouts",
+        description: "When a card sells or a payout arrives.",
       },
       {
         key: "weeklyReport" as keyof NotificationPreferences,
         icon: "bar-chart-outline" as const,
-        iconColor: "#0057FF",
-        label: "Weekly Performance Report",
-        description: "Automated report delivered every Sunday at 9:00 AM with sales & margin breakdown.",
+        iconColor: COLORS.primaryText,
+        label: "Weekly report",
+        description: "Your sales and margins, every Sunday at 9:00 AM.",
       },
       {
         key: "dailyLogs" as keyof NotificationPreferences,
         icon: "calendar-outline" as const,
-        iconColor: "#9C27B0",
-        label: "11:00 PM Daily Log Close Alert",
-        description: "Nightly push alert & email digest at 11:00 PM local time to close open daily logs.",
+        iconColor: COLORS.primaryText,
+        label: "Close-your-show reminder",
+        description: "At 11:00 PM if a show is still open.",
       },
     ],
   },
@@ -162,107 +163,120 @@ export default function NotificationPreferencesScreen() {
 
   if (isLoading) {
     return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.loadingWrap}>
-          <ActivityIndicator color="#0057FF" size="large" />
+      <SafeAreaView style={styles.container} edges={["top"]}>
+        <ScreenHeader title="Notifications" leading="back" />
+        <View style={styles.scrollContent}>
+          <Skeleton width="70%" height={14} style={{ marginTop: SPACING.sm }} />
+          {[0, 1].map((section) => (
+            <View key={section}>
+              <Skeleton width={120} height={12} style={{ marginTop: SPACING.lg, marginBottom: 12 }} />
+              <View style={styles.card}>
+                {[0, 1, 2].map((row) => (
+                  <View key={row} style={[styles.item, row < 2 && styles.itemDivider]}>
+                    <View style={styles.itemHeader}>
+                      <Skeleton width={36} height={36} radius={18} />
+                      <View style={{ flex: 1, gap: 8, marginLeft: 12 }}>
+                        <Skeleton width="55%" height={14} />
+                        <Skeleton width="85%" height={12} />
+                      </View>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ))}
         </View>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Ionicons name="chevron-back" size={24} color={COLORS.white} />
-        </TouchableOpacity>
-        <View style={{ flex: 1, alignItems: "center" }}>
-          <Typography variant="h3" weight="800">
-            Notification Preferences
-          </Typography>
-        </View>
-        <View style={{ width: 40, alignItems: "flex-end" }}>
-          {isSaving && <ActivityIndicator size="small" color="#0057FF" />}
-        </View>
-      </View>
+    <SafeAreaView style={styles.container} edges={["top"]}>
+      <ScreenHeader
+        title="Notifications"
+        leading="back"
+        trailing={
+          isSaving ? (
+            <View style={styles.savingSlot} accessibilityLabel="Saving">
+              <ActivityIndicator size="small" color={COLORS.textMuted} />
+            </View>
+          ) : null
+        }
+      />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 60 }}
+        contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl
             refreshing={isRefetching}
             onRefresh={refetch}
-            tintColor={COLORS.primary}
+            tintColor={COLORS.primaryText}
             colors={[COLORS.primary]}
           />
         }
       >
-        <Typography variant="caption" color={COLORS.zinc500} style={{ marginBottom: SPACING.lg, textAlign: "center" }}>
-          Manage your real-time push notifications and automated email reports.
-        </Typography>
+        <Text style={styles.intro}>
+          Choose how you hear about each thing. Changes save as soon as you flip a switch.
+        </Text>
 
         {SECTIONS.map((section) => (
-          <View key={section.title} style={{ marginBottom: SPACING.xl }}>
-            <Typography variant="label" color={COLORS.zinc500} style={styles.sectionTitle}>
-              {section.title}
-            </Typography>
+          <View key={section.title}>
+            <SectionLabel>{section.title}</SectionLabel>
 
-            <View style={{ gap: 12 }}>
-              {section.items.map((item) => {
+            <View style={styles.card}>
+              {section.items.map((item, idx) => {
                 const channelPref = prefs[item.key] ?? { push: false, email: false };
+                const isLast = idx === section.items.length - 1;
 
                 return (
-                  <Surface key={item.key} variant="elevated" padding="none" style={styles.prefCard}>
-                    {/* Top Row: Icon + Title + Description */}
-                    <View style={styles.cardHeader}>
-                      <View style={[styles.iconWrap, { backgroundColor: `${item.iconColor}18` }]}>
-                        <Ionicons name={item.icon} size={18} color={item.iconColor} />
+                  <View key={item.key} style={[styles.item, !isLast && styles.itemDivider]}>
+                    <View style={styles.itemHeader}>
+                      <View style={[styles.iconWrap, { backgroundColor: `${item.iconColor}26` }]}>
+                        <Ionicons name={item.icon} size={ICON_SIZE.md} color={item.iconColor} />
                       </View>
-                      <View style={{ flex: 1, marginLeft: SPACING.sm }}>
-                        <Typography variant="body" weight="700">
-                          {item.label}
-                        </Typography>
-                        <Typography variant="caption" color={COLORS.zinc500} style={{ marginTop: 2, lineHeight: 16 }}>
-                          {item.description}
-                        </Typography>
+                      <View style={{ flex: 1, marginLeft: 12 }}>
+                        <Text style={styles.itemTitle}>{item.label}</Text>
+                        <Text style={styles.itemDesc}>{item.description}</Text>
                       </View>
                     </View>
 
-                    {/* Bottom Row: Channel Switches */}
                     <View style={styles.togglesRow}>
                       <View style={styles.toggleCell}>
-                        <Ionicons name="phone-portrait-outline" size={14} color={channelPref.push ? "#FFF" : COLORS.zinc500} />
-                        <Typography variant="caption" weight="600" color={channelPref.push ? COLORS.white : COLORS.zinc500} style={{ flex: 1 }}>
-                          Push
-                        </Typography>
+                        <Ionicons
+                          name="phone-portrait-outline"
+                          size={ICON_SIZE.sm}
+                          color={channelPref.push ? COLORS.text : COLORS.textMuted}
+                        />
+                        <Text style={[styles.toggleLabel, channelPref.push && styles.toggleLabelOn]}>Push</Text>
                         <Switch
                           value={channelPref.push}
                           onValueChange={() => toggle(item.key, "push")}
-                          trackColor={{ false: "#222222", true: item.iconColor }}
-                          thumbColor="#FFFFFF"
-                          ios_backgroundColor="#222222"
+                          trackColor={SWITCH_TRACK}
+                          thumbColor={COLORS.white}
+                          ios_backgroundColor={COLORS.surfaceRaised}
+                          accessibilityLabel={`${item.label}, push notifications`}
                         />
                       </View>
 
-                      <View style={styles.divider} />
-
                       <View style={styles.toggleCell}>
-                        <Ionicons name="mail-outline" size={14} color={channelPref.email ? "#FFF" : COLORS.zinc500} />
-                        <Typography variant="caption" weight="600" color={channelPref.email ? COLORS.white : COLORS.zinc500} style={{ flex: 1 }}>
-                          Email
-                        </Typography>
+                        <Ionicons
+                          name="mail-outline"
+                          size={ICON_SIZE.sm}
+                          color={channelPref.email ? COLORS.text : COLORS.textMuted}
+                        />
+                        <Text style={[styles.toggleLabel, channelPref.email && styles.toggleLabelOn]}>Email</Text>
                         <Switch
                           value={channelPref.email}
                           onValueChange={() => toggle(item.key, "email")}
-                          trackColor={{ false: "#222222", true: item.iconColor }}
-                          thumbColor="#FFFFFF"
-                          ios_backgroundColor="#222222"
+                          trackColor={SWITCH_TRACK}
+                          thumbColor={COLORS.white}
+                          ios_backgroundColor={COLORS.surfaceRaised}
+                          accessibilityLabel={`${item.label}, email`}
                         />
                       </View>
                     </View>
-                  </Surface>
+                  </View>
                 );
               })}
             </View>
@@ -271,88 +285,69 @@ export default function NotificationPreferencesScreen() {
 
         {/* Footer info note */}
         <View style={styles.footerNote}>
-          <Ionicons name="information-circle-outline" size={14} color={COLORS.zinc600} />
-          <Typography variant="caption" color={COLORS.zinc600} style={{ flex: 1, fontSize: 11, lineHeight: 16 }}>
-            Preferences auto-save when toggled. Ensure notification permissions are enabled on your device to receive push alerts.
-          </Typography>
+          <Ionicons name="information-circle-outline" size={ICON_SIZE.sm} color={COLORS.textMuted} />
+          <Text style={styles.footerText}>
+            Push alerts also need notifications turned on for RSL Cards in your phone's settings.
+          </Text>
         </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
+/** One "on" color for every switch on this screen. */
+const SWITCH_TRACK = { false: COLORS.surfaceRaised, true: COLORS.success };
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#000000",
+    backgroundColor: COLORS.background,
   },
-  loadingWrap: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    height: 54,
-  },
-  backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: "#111111",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  sectionTitle: {
-    fontSize: 10,
-    letterSpacing: 1.5,
-    marginBottom: 10,
-  },
-  prefCard: {
-    backgroundColor: "#111111",
-    borderRadius: 16,
+  // Bottom space keeps the footer clear of the floating "Ask RSL" button.
+  scrollContent: { paddingHorizontal: 20, paddingBottom: 160 },
+  savingSlot: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  intro: { ...TYPE.subhead, color: COLORS.textSecondary, marginTop: SPACING.sm },
+  card: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: "#222222",
+    borderColor: COLORS.border,
     overflow: "hidden",
   },
-  cardHeader: {
-    flexDirection: "row",
-    padding: 16,
-    alignItems: "flex-start",
-  },
+  item: { paddingTop: SPACING.md, paddingBottom: 8, paddingHorizontal: SPACING.md },
+  itemDivider: { borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  itemHeader: { flexDirection: "row", alignItems: "flex-start" },
   iconWrap: {
     width: 36,
     height: 36,
-    borderRadius: 10,
+    borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
   },
+  itemTitle: { ...TYPE.callout, fontWeight: "600", color: COLORS.text },
+  itemDesc: { ...TYPE.footnote, color: COLORS.textSecondary, marginTop: 2 },
+  // Switches line up under the title text (icon 36 + gap 12).
   togglesRow: {
     flexDirection: "row",
-    borderTopWidth: 1,
-    borderTopColor: "#1D1D1D",
-    backgroundColor: "#0A0A0A",
+    marginLeft: 48,
+    marginTop: 4,
+    gap: SPACING.md,
   },
   toggleCell: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    gap: 8,
+    minHeight: 48,
+    gap: 6,
   },
-  divider: {
-    width: 1,
-    backgroundColor: "#1D1D1D",
-  },
+  toggleLabel: { ...TYPE.footnote, fontWeight: "500", color: COLORS.textMuted, flex: 1 },
+  toggleLabelOn: { color: COLORS.text },
   footerNote: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 8,
-    marginTop: 8,
+    marginTop: SPACING.lg,
     paddingHorizontal: 4,
   },
+  footerText: { ...TYPE.caption, fontWeight: "400", color: COLORS.textMuted, flex: 1 },
 });

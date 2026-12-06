@@ -1,38 +1,45 @@
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, RefreshControl } from "react-native";
+import { View, Text, ScrollView, StyleSheet, RefreshControl } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useState, useCallback } from "react";
+import { Ionicons } from "@expo/vector-icons";
 import { useNotificationStore } from "../../src/stores/useNotificationStore";
 import { apiClient } from "../../src/lib/apiClient";
 
-const TYPE_CONFIG: Record<string, { icon: string; accent: string }> = {
-  sale:         { icon: "💰", accent: "#00C853" },
-  aging_alert:  { icon: "⚠️",  accent: "#FFB300" },
-  ai_narrative: { icon: "🤖", accent: "#0057FF" },
-  price_alert:  { icon: "📈", accent: "#E8001C" },
-  failed_sync:  { icon: "❌", accent: "#E8001C" },
+import { humanizeGradeKeys } from "../../src/utils/format";
+import { COLORS, ICON_SIZE, RADIUS, SPACING, TYPE } from "../../src/constants/theme";
+import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { EmptyState } from "../../src/components/ui/EmptyState";
+import { FadeInView } from "../../src/components/ui/FadeInView";
+
+const TYPE_CONFIG: Record<string, { icon: keyof typeof Ionicons.glyphMap; accent: string }> = {
+  sale:         { icon: "cash-outline",         accent: COLORS.success },
+  aging_alert:  { icon: "time-outline",         accent: COLORS.warning },
+  ai_narrative: { icon: "sparkles-outline",     accent: COLORS.primaryText },
+  price_alert:  { icon: "trending-up-outline",  accent: COLORS.primaryText },
+  failed_sync:  { icon: "alert-circle-outline", accent: COLORS.dangerText },
 };
+const FALLBACK_CONFIG = { icon: "notifications-outline" as const, accent: COLORS.textSecondary };
+
+/** 15% tint of a token color for the icon circle. */
+const tint = (color: string) => `${color}26`;
 
 function formatNotificationDate(rawDate?: number | string): string {
   if (!rawDate) return "";
   const d = new Date(rawDate);
   if (isNaN(d.getTime())) return "";
 
-  const day = d.getDate();
-  const monthNames = [
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December"
-  ];
-  const month = monthNames[d.getMonth()];
-  const year = d.getFullYear();
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  const date = `${monthNames[d.getMonth()]} ${d.getDate()}${sameYear ? "" : `, ${d.getFullYear()}`}`;
 
   let hours = d.getHours();
   const minutes = d.getMinutes().toString().padStart(2, "0");
   const ampm = hours >= 12 ? "PM" : "AM";
   hours = hours % 12 || 12;
-  const formattedHours = hours.toString().padStart(2, "0");
 
-  return `${day} ${month}, ${year} at ${formattedHours}:${minutes} ${ampm}`;
+  return `${date} · ${hours}:${minutes} ${ampm}`;
 }
 
 export default function NotificationsScreen() {
@@ -58,116 +65,124 @@ export default function NotificationsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Text style={styles.backArrow}>←</Text>
-        </TouchableOpacity>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.title}>Notifications</Text>
-          {unread > 0 && (
-            <Text style={styles.unreadHint}>{unread} unread</Text>
-          )}
-        </View>
-        <TouchableOpacity onPress={handleMarkAllRead}>
-          <Text style={styles.markAll}>Mark all read</Text>
-        </TouchableOpacity>
-      </View>
+    <SafeAreaView style={styles.container} edges={["top"]}>
+      <ScreenHeader
+        title="Notifications"
+        subtitle={unread > 0 ? `${unread} unread` : undefined}
+        leading="back"
+        trailing={
+          <Tappable
+            onPress={handleMarkAllRead}
+            accessibilityLabel="Mark all as read"
+            style={styles.markAllBtn}
+          >
+            <Text style={styles.markAll} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.92}>
+              Mark all read
+            </Text>
+          </Tappable>
+        }
+      />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 32 }}
+        contentContainerStyle={[styles.scrollContent, notifications.length === 0 && { flexGrow: 1 }]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleRefresh}
-            tintColor="#0057FF"
-            colors={["#0057FF"]}
+            tintColor={COLORS.primaryText}
+            colors={[COLORS.primary]}
           />
         }
       >
-        {notifications.map((n) => {
-          const cfg = TYPE_CONFIG[n.type] ?? { icon: "🔔", accent: "#555555" };
-          const isRead = n.status === 'read';
-          return (
-            <TouchableOpacity key={n.id} style={[styles.card, !isRead && styles.cardUnread]} activeOpacity={0.75}>
-              {/* Unread dot */}
-              {!isRead && <View style={[styles.unreadDot, { backgroundColor: cfg.accent }]} />}
+        {notifications.length === 0 ? (
+          <View style={styles.emptyWrap}>
+            <EmptyState
+              icon="notifications-outline"
+              title="No notifications yet"
+              message="Sales, price changes and inventory reminders will show up here."
+            />
+          </View>
+        ) : (
+          <View style={styles.list}>
+            {notifications.map((n, i) => {
+              const cfg = TYPE_CONFIG[n.type] ?? FALLBACK_CONFIG;
+              const isRead = n.status === 'read';
+              return (
+                <FadeInView key={n.id} index={i}>
+                  <View
+                    style={[styles.row, i < notifications.length - 1 && styles.rowDivider]}
+                    accessible
+                    accessibilityLabel={`${isRead ? "" : "Unread. "}${n.title ?? ""}. ${humanizeGradeKeys(n.body || n.message)}`}
+                  >
+                    {/* Unread marker */}
+                    <View style={styles.dotSlot}>
+                      {!isRead && <View style={styles.unreadDot} />}
+                    </View>
 
-              {/* Icon */}
-              <View style={[styles.iconWrap, { backgroundColor: `${cfg.accent}18` }]}>
-                <Text style={styles.icon}>{cfg.icon}</Text>
-              </View>
+                    <View style={[styles.iconWrap, { backgroundColor: tint(cfg.accent) }]}>
+                      <Ionicons name={cfg.icon} size={ICON_SIZE.md} color={cfg.accent} />
+                    </View>
 
-              {/* Content */}
-              <View style={styles.content}>
-                <Text style={[styles.notifTitle, !isRead && { color: "white" }]} numberOfLines={1}>
-                  {n.title}
-                </Text>
-                <Text style={styles.body} numberOfLines={2}>{n.body || n.message}</Text>
-                <Text style={styles.time}>{formatNotificationDate(n.createdAt || n.created_at)}</Text>
-              </View>
-            </TouchableOpacity>
-          );
-        })}
+                    <View style={styles.content}>
+                      <Text style={[styles.notifTitle, isRead && styles.notifTitleRead]} numberOfLines={1}>
+                        {n.title}
+                      </Text>
+                      <Text style={styles.body} numberOfLines={2}>{humanizeGradeKeys(n.body || n.message)}</Text>
+                      <Text style={styles.time}>{formatNotificationDate(n.createdAt || n.created_at)}</Text>
+                    </View>
+                  </View>
+                </FadeInView>
+              );
+            })}
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#000000" },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 16,
-    gap: 12,
-  },
-  backBtn:   { padding: 4 },
-  backArrow: { color: "white", fontSize: 22 },
-  title:     { fontSize: 22, fontWeight: "800", color: "white", letterSpacing: -0.5 },
-  unreadHint:{ fontSize: 12, color: "#555555", marginTop: 1 },
-  markAll:   { color: "#0057FF", fontSize: 13, fontWeight: "600" },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  // Bottom space keeps the last row clear of the floating "Ask RSL" button.
+  scrollContent: { paddingHorizontal: 20, paddingTop: SPACING.sm, paddingBottom: 160 },
+  markAllBtn: { height: 44, justifyContent: "center", paddingHorizontal: 4 },
+  markAll: { ...TYPE.footnote, fontWeight: "600", color: COLORS.primaryText },
 
-  card: {
+  emptyWrap: { flex: 1, justifyContent: "center" },
+  list: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: "hidden",
+  },
+  row: {
     flexDirection: "row",
     alignItems: "flex-start",
-    marginHorizontal: 20,
-    marginBottom: 8,
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: "#0E0E0E",
-    borderWidth: 1,
-    borderColor: "#1A1A1A",
-    gap: 12,
+    paddingVertical: 14,
+    paddingRight: SPACING.md,
   },
-  cardUnread: {
-    backgroundColor: "#111111",
-    borderColor: "#222222",
-  },
+  rowDivider: { borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  dotSlot: { width: 20, alignItems: "center", paddingTop: 16 },
   unreadDot: {
-    position: "absolute",
-    top: 16,
-    left: 6,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: COLORS.primaryText,
   },
   iconWrap: {
     width: 40,
     height: 40,
-    borderRadius: 12,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
+    marginRight: 12,
   },
-  icon: { fontSize: 18 },
 
   content:   { flex: 1 },
-  titleRow:  { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 },
-  notifTitle:{ color: "#AAAAAA", fontWeight: "700", fontSize: 14, marginBottom: 2 },
-  time:      { color: "#71717a", fontSize: 11, marginTop: 4, fontWeight: "500" },
-  body:      { color: "#999999", fontSize: 13, lineHeight: 18 },
+  notifTitle:{ ...TYPE.callout, fontWeight: "600", color: COLORS.text },
+  notifTitleRead: { fontWeight: "500", color: COLORS.textSecondary },
+  body:      { ...TYPE.footnote, color: COLORS.textSecondary, marginTop: 2 },
+  time:      { ...TYPE.caption, color: COLORS.textMuted, marginTop: 6 },
 });

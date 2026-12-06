@@ -1,15 +1,19 @@
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useState, useMemo, useCallback } from "react";
 import {
   View,
-  TouchableOpacity,
+  Text,
   ScrollView,
   StyleSheet,
-  ActivityIndicator,
   TextInput,
   Modal,
   Alert,
   RefreshControl,
+  Pressable,
+  KeyboardAvoidingView,
+  Platform,
+  StyleProp,
+  ViewStyle,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,21 +27,28 @@ import {
   useRefetchDashboardOnFocus,
   DailyLog,
 } from "../../src/hooks/useDashboard";
-import { COLORS, SPACING, RADIUS } from "../../src/constants/theme";
-import { Typography } from "../../src/components/ui/Typography";
-import { Surface } from "../../src/components/ui/Surface";
+import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../../src/constants/theme";
 import { Button } from "../../src/components/ui/Button";
-import RSLLoader from "../../src/components/RSLLoader";
-import { router } from "expo-router";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { IconButton } from "../../src/components/ui/IconButton";
+import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
+import { SectionLabel } from "../../src/components/ui/SectionLabel";
+import { EmptyState } from "../../src/components/ui/EmptyState";
+import { FadeInView } from "../../src/components/ui/FadeInView";
+import { Skeleton } from "../../src/components/ui/Skeleton";
+import { formatMoney, formatMoneyShort, formatPercent } from "../../src/utils/format";
 import { EditTransactionModal, TransactionToEdit } from "../../src/components/ui/EditTransactionModal";
 
 type Period = "today" | "week" | "month" | "ytd";
 type TopTab = "performance" | "logs";
 
-function fmt$(val: string | number | undefined) {
-  const n = parseFloat(String(val ?? "0"));
-  return `$${n.toFixed(2)}`;
-}
+/** Room for the floating "Ask RSL" button and tab bar so they never cover content. */
+const FLOATING_CLEARANCE = 140;
+
+const toNum = (v: string | number | null | undefined) => {
+  const n = parseFloat(String(v ?? "0"));
+  return Number.isFinite(n) ? n : 0;
+};
 
 function fmtDate(dateVal: any, includeTime: boolean = true) {
   if (!dateVal) return "—";
@@ -100,6 +111,89 @@ function fmtTime(dateVal: any) {
   }
 }
 
+// ─── Small building blocks ───
+
+/** One segmented control style for both the view switcher and the period picker. */
+function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  style,
+}: {
+  options: { key: T; label: string }[];
+  value: T;
+  onChange: (key: T) => void;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <View style={[styles.segment, style]} accessibilityRole="tablist">
+      {options.map((opt) => {
+        const active = opt.key === value;
+        return (
+          <Tappable
+            key={opt.key}
+            style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+            onPress={() => onChange(opt.key)}
+            pressScale={0.98}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+          >
+            <Text style={[styles.segmentText, active && styles.segmentTextActive]} numberOfLines={1}>
+              {opt.label}
+            </Text>
+          </Tappable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Small uppercase status pill: Open is green, Closed is neutral. */
+function StatusPill({ status }: { status: "open" | "closed" | string }) {
+  const open = status === "open";
+  return (
+    <View style={[styles.pill, open ? styles.pillOpen : styles.pillNeutral]}>
+      <Text style={[styles.pillText, { color: open ? COLORS.success : COLORS.textSecondary }]}>
+        {open ? "Open" : "Closed"}
+      </Text>
+    </View>
+  );
+}
+
+function MetricTile({
+  label,
+  value,
+  caption,
+  loading,
+  index,
+  wide,
+}: {
+  label: string;
+  value: string;
+  caption?: string;
+  loading: boolean;
+  index: number;
+  wide?: boolean;
+}) {
+  return (
+    <FadeInView index={index} style={wide ? styles.tileWide : styles.tile}>
+      <View style={styles.tileInner}>
+        <Text style={styles.overline} numberOfLines={1}>{label}</Text>
+        {loading ? (
+          <Skeleton width="60%" height={22} style={{ marginTop: 8 }} />
+        ) : (
+          <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>
+            {value}
+          </Text>
+        )}
+        {!!caption && <Text style={styles.tileCaption}>{caption}</Text>}
+      </View>
+    </FadeInView>
+  );
+}
+
+// ─── Performance ───
+
 function PerformanceTab({ period }: { period: Period }) {
   const userId = useAuthStore((s) => s.user?.id);
   const apiPeriod = period === "today" ? "today" : period === "ytd" ? "ytd" : period;
@@ -143,6 +237,8 @@ function PerformanceTab({ period }: { period: Period }) {
     inventoryCost = parseFloat(report?.current_inventory_cost_basis ?? "0");
   }
 
+  const profitColor = profit >= 0 ? COLORS.success : COLORS.dangerText;
+
   return (
     <ScrollView
       showsVerticalScrollIndicator={false}
@@ -151,55 +247,112 @@ function PerformanceTab({ period }: { period: Period }) {
         <RefreshControl
           refreshing={refreshing}
           onRefresh={onRefresh}
-          tintColor={COLORS.primary}
+          tintColor={COLORS.textSecondary}
           colors={[COLORS.primary]}
         />
       }
     >
-      {/* Hero Card: Net Profit */}
-      <Surface variant="glass" padding="lg" style={styles.heroCard}>
-        <Typography variant="label" color={COLORS.zinc400} style={{ marginBottom: 4 }}>
-          Net Profit
-        </Typography>
+      {/* Net profit hero */}
+      <FadeInView style={styles.hero}>
+        <Text style={styles.overline}>Net profit</Text>
         {isLoading ? (
-          <RSLLoader size={28} />
+          <>
+            <Skeleton width="55%" height={34} style={{ marginTop: 10 }} />
+            <Skeleton width="40%" height={14} style={{ marginTop: 10 }} />
+          </>
         ) : (
-          <Typography variant="h1" weight="900" color={profit >= 0 ? COLORS.success : COLORS.destructive}>
-            {fmt$(profit)}
-          </Typography>
+          <>
+            <Text
+              style={[styles.heroValue, { color: profitColor }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              accessibilityLabel={`Net profit ${formatMoney(profit)}`}
+            >
+              {formatMoney(profit)}
+            </Text>
+            <Text style={styles.heroCaption}>
+              {formatPercent(margin, false)} margin on {formatMoneyShort(revenue)} revenue
+            </Text>
+          </>
         )}
-      </Surface>
+      </FadeInView>
 
-      {/* Grid of Other Financial Metrics */}
+      {/* Other figures */}
       <View style={styles.metricsGrid}>
-        {[
-          { label: "Revenue", value: fmt$(revenue), color: COLORS.white },
-          { label: "Profit Margin", value: `${margin.toFixed(1)}%`, color: COLORS.primaryLight },
-          { label: "Purchases", value: fmt$(purchases), color: COLORS.zinc300 },
-          { label: "Cost of Cards Sold", value: fmt$(costOfCardsSold), color: COLORS.zinc400 },
-          { label: "Expenses", value: fmt$(expenses), color: COLORS.destructive },
-          { label: "Remaining Inventory Cost Basis", value: fmt$(inventoryCost), color: COLORS.white },
-        ].map((m) => (
-          <Surface key={m.label} variant="glass" padding="md" style={styles.metricCard}>
-            <Typography variant="label" color={COLORS.zinc500} style={{ marginBottom: 4, fontSize: 11 }}>
-              {m.label}
-            </Typography>
-            {isLoading ? (
-              <ActivityIndicator color={COLORS.zinc600} size="small" />
-            ) : (
-              <Typography variant="h3" weight="800" color={m.color}>
-                {m.value}
-              </Typography>
-            )}
-          </Surface>
-        ))}
+        <MetricTile index={1} label="Revenue" value={formatMoneyShort(revenue)} loading={isLoading} />
+        <MetricTile index={2} label="Purchases" value={formatMoneyShort(purchases)} loading={isLoading} />
+        <MetricTile index={3} label="Cost of cards sold" value={formatMoneyShort(costOfCardsSold)} loading={isLoading} />
+        <MetricTile index={4} label="Expenses" value={formatMoneyShort(expenses)} loading={isLoading} />
+        <MetricTile
+          index={5}
+          wide
+          label="Inventory cost"
+          value={formatMoneyShort(inventoryCost)}
+          caption="What you paid for the cards you still hold"
+          loading={isLoading}
+        />
       </View>
     </ScrollView>
   );
 }
 
+// ─── Daily logs ───
+
+function LogRow({ log, onPress, last }: { log: DailyLog; onPress: () => void; last: boolean }) {
+  const profit = toNum(log.stats.profit);
+  return (
+    <Tappable
+      style={[styles.logRow, !last && styles.rowDivider]}
+      onPress={onPress}
+      accessibilityLabel={`${log.name}, ${log.status === "open" ? "open" : "closed"}, profit ${formatMoney(profit)}`}
+    >
+      <View style={{ flex: 1, gap: 4 }}>
+        <View style={styles.logTitleRow}>
+          <Text style={styles.logName} numberOfLines={1}>{log.name}</Text>
+          {log.updatedAfterClosing && (
+            <View style={[styles.pill, styles.pillWarning]}>
+              <Text style={[styles.pillText, { color: COLORS.warning }]}>Edited</Text>
+            </View>
+          )}
+        </View>
+        <Text style={styles.logMeta}>
+          {log.status === "open" ? "Opened " : ""}
+          {fmtDate(log.createdAt, false)}
+        </Text>
+      </View>
+      <View style={{ alignItems: "flex-end", gap: 6 }}>
+        <Text style={[styles.logProfit, { color: profit >= 0 ? COLORS.success : COLORS.dangerText }]}>
+          {formatMoney(profit)}
+        </Text>
+        <StatusPill status={log.status} />
+      </View>
+      <Ionicons name="chevron-forward" size={ICON_SIZE.sm} color={COLORS.textMuted} style={{ marginLeft: 8 }} />
+    </Tappable>
+  );
+}
+
+function LogsSkeleton() {
+  return (
+    <View style={styles.group}>
+      {[0, 1, 2].map((i) => (
+        <View key={i} style={[styles.logRow, i < 2 && styles.rowDivider]}>
+          <View style={{ flex: 1, gap: 8 }}>
+            <Skeleton width="55%" height={16} />
+            <Skeleton width="30%" height={12} />
+          </View>
+          <View style={{ alignItems: "flex-end", gap: 8 }}>
+            <Skeleton width={64} height={16} />
+            <Skeleton width={48} height={18} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function DailyLogsTab() {
   const queryClient = useQueryClient();
+  const insets = useSafeAreaInsets();
   const userId = useAuthStore((s) => s.user?.id);
   const { data: logs, isLoading, refetch } = useDailyLogs();
   
@@ -211,6 +364,7 @@ function DailyLogsTab() {
   }, [refetch]);
   
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [selectedLog, setSelectedLog] = useState<DailyLog | null>(null);
   
   // Modals
@@ -341,270 +495,255 @@ function DailyLogsTab() {
     );
   };
 
+
+  const hasQuery = !!searchQuery.trim();
+
   return (
     <View style={{ flex: 1 }}>
-      {/* Search Input */}
-      <View style={styles.searchContainer}>
-        <Ionicons name="search-outline" size={20} color={COLORS.zinc500} style={styles.searchIcon} />
+      {/* Search */}
+      <View style={[styles.searchContainer, searchFocused && { borderColor: COLORS.textSecondary }]}>
+        <Ionicons name="search-outline" size={ICON_SIZE.md} color={COLORS.textMuted} style={styles.searchIcon} />
         <TextInput
-          placeholder="Search logs by name or event..."
-          placeholderTextColor={COLORS.zinc500}
+          placeholder="Search logs by name or status"
+          placeholderTextColor={COLORS.textMuted}
+          selectionColor={COLORS.primaryText}
           value={searchQuery}
           onChangeText={setSearchQuery}
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
           style={styles.searchInput}
+          accessibilityLabel="Search logs"
+          returnKeyType="search"
         />
+        {hasQuery && (
+          <IconButton
+            icon="close-circle"
+            label="Clear search"
+            onPress={() => setSearchQuery("")}
+            color={COLORS.textMuted}
+            size={ICON_SIZE.md}
+          />
+        )}
       </View>
 
       <ScrollView
         contentContainerStyle={styles.logsListContainer}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={COLORS.primary}
+            tintColor={COLORS.textSecondary}
             colors={[COLORS.primary]}
           />
         }
       >
         {isLoading ? (
-          <RSLLoader size={36} />
+          <LogsSkeleton />
+        ) : filteredLogs.length === 0 ? (
+          hasQuery ? (
+            <EmptyState
+              icon="search-outline"
+              title="No matching logs"
+              message={`Nothing matches "${searchQuery.trim()}". Try a different name.`}
+            />
+          ) : (
+            <EmptyState
+              icon="calendar-outline"
+              title="No daily logs yet"
+              message="Open a log on Home when you start a show or selling day. Its totals will show up here."
+            />
+          )
         ) : (
           <>
-            {/* Open Logs Section */}
             {openLogs.length > 0 && (
-              <View style={styles.section}>
-                <Typography variant="label" color={COLORS.zinc400} style={styles.sectionHeader}>
-                  Open Logs ({openLogs.length})
-                </Typography>
-                {openLogs.map((log) => (
-                  <TouchableOpacity key={log.id} style={styles.logCard} onPress={() => handleOpenDetails(log)}>
-                    <Surface variant="glass" padding="md" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Typography variant="body" weight="700" color={COLORS.white}>{log.name}</Typography>
-                        <Typography variant="caption" color={COLORS.zinc400}>
-                          Opened {fmtDate(log.createdAt, false)}
-                        </Typography>
-                      </View>
-                      <View style={{ alignItems: "flex-end", gap: 2 }}>
-                        <Typography variant="body" weight="800" color={COLORS.success}>
-                          {fmt$(log.stats.profit)}
-                        </Typography>
-                        <Typography variant="caption" color={COLORS.zinc500}>Open</Typography>
-                      </View>
-                    </Surface>
-                  </TouchableOpacity>
-                ))}
-              </View>
+              <>
+                <SectionLabel>{`Open (${openLogs.length})`}</SectionLabel>
+                <FadeInView style={styles.group}>
+                  {openLogs.map((log, i) => (
+                    <LogRow
+                      key={log.id}
+                      log={log}
+                      last={i === openLogs.length - 1}
+                      onPress={() => handleOpenDetails(log)}
+                    />
+                  ))}
+                </FadeInView>
+              </>
             )}
 
-            {/* Closed Logs Section */}
-            <View style={[styles.section, { marginTop: SPACING.md }]}>
-              <Typography variant="label" color={COLORS.zinc400} style={styles.sectionHeader}>
-                Closed Logs ({closedLogs.length})
-              </Typography>
-              {closedLogs.length === 0 && openLogs.length === 0 ? (
-                <Surface variant="glass" padding="lg" style={{ alignItems: "center" }}>
-                  <Typography variant="body" color={COLORS.zinc500}>No logs found.</Typography>
-                </Surface>
-              ) : (
-                closedLogs.map((log) => (
-                  <TouchableOpacity key={log.id} style={styles.logCard} onPress={() => handleOpenDetails(log)}>
-                    <Surface variant="glass" padding="md" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                          <Typography variant="body" weight="700" color={COLORS.white}>{log.name}</Typography>
-                          {log.updatedAfterClosing && (
-                            <View style={styles.updatedBadge}>
-                              <Typography variant="caption" weight="800" style={{ fontSize: 9, color: "#FFB300" }}>
-                                UPDATED
-                              </Typography>
-                            </View>
-                          )}
-                        </View>
-                        <Typography variant="caption" color={COLORS.zinc400}>
-                          {fmtDate(log.createdAt, false)}
-                        </Typography>
-                      </View>
-                      <View style={{ alignItems: "flex-end", gap: 2 }}>
-                        <Typography variant="body" weight="800" color={parseFloat(log.stats.profit) >= 0 ? COLORS.success : COLORS.destructive}>
-                          {fmt$(log.stats.profit)}
-                        </Typography>
-                        <Typography variant="caption" color={COLORS.zinc500}>Closed</Typography>
-                      </View>
-                    </Surface>
-                  </TouchableOpacity>
-                ))
-              )}
-            </View>
+            {closedLogs.length > 0 && (
+              <>
+                <SectionLabel>
+                  {`Closed (${closedLogs.length})`}
+                </SectionLabel>
+                <FadeInView style={styles.group} delay={openLogs.length > 0 ? 60 : 0}>
+                  {closedLogs.map((log, i) => (
+                    <LogRow
+                      key={log.id}
+                      log={log}
+                      last={i === closedLogs.length - 1}
+                      onPress={() => handleOpenDetails(log)}
+                    />
+                  ))}
+                </FadeInView>
+              </>
+            )}
           </>
         )}
       </ScrollView>
 
-      {/* Log Details Modal */}
+      {/* Log details */}
       <Modal visible={showDetails} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setShowDetails(false)}>
-        <SafeAreaView style={styles.modalContainer}>
+        <SafeAreaView style={styles.modalContainer} edges={["top", "left", "right"]}>
           {selectedLog && (
             <>
-              {/* Modal Header */}
-              <View style={styles.modalHeader}>
-                <TouchableOpacity onPress={() => setShowDetails(false)}>
-                  <Typography variant="body" color={COLORS.zinc400}>Close</Typography>
-                </TouchableOpacity>
-                <Typography variant="h3" weight="800" color={COLORS.white} style={{ maxWidth: "60%" }} numberOfLines={1}>
-                  {selectedLog.name}
-                </Typography>
-                <TouchableOpacity onPress={() => handleOpenEdit(selectedLog)}>
-                  <Typography variant="body" color={COLORS.primaryLight}>Edit</Typography>
-                </TouchableOpacity>
-              </View>
+              <ScreenHeader
+                title={selectedLog.name}
+                leading="close"
+                onLeadingPress={() => setShowDetails(false)}
+                trailing={
+                  <Tappable style={styles.headerTextBtn} onPress={() => handleOpenEdit(selectedLog)}>
+                    <Text style={styles.headerTextBtnLabel}>Edit</Text>
+                  </Tappable>
+                }
+              />
 
-              <ScrollView contentContainerStyle={styles.modalScroll} showsVerticalScrollIndicator={false}>
-                {/* Meta details */}
-                <Surface variant="elevated" padding="md" style={{ gap: 4, marginBottom: SPACING.md }}>
-                  <View style={styles.metaRow}>
-                    <Typography variant="caption" color={COLORS.zinc400}>Opened</Typography>
-                    <Typography variant="body" color={COLORS.white}>
-                      {fmtDate(selectedLog.createdAt)}
-                    </Typography>
+              <ScrollView
+                contentContainerStyle={[styles.modalScroll, { paddingBottom: 40 + insets.bottom }]}
+                showsVerticalScrollIndicator={false}
+              >
+                {/* Meta */}
+                <View style={styles.group}>
+                  <View style={[styles.metaRow, styles.rowDivider]}>
+                    <Text style={styles.metaLabel}>Status</Text>
+                    <StatusPill status={selectedLog.status} />
+                  </View>
+                  <View style={[styles.metaRow, (selectedLog.closedAt || selectedLog.updatedAfterClosing) && styles.rowDivider]}>
+                    <Text style={styles.metaLabel}>Opened</Text>
+                    <Text style={styles.metaValue}>{fmtDate(selectedLog.createdAt)}</Text>
                   </View>
                   {selectedLog.closedAt && (
-                    <View style={styles.metaRow}>
-                      <Typography variant="caption" color={COLORS.zinc400}>Closed</Typography>
-                      <Typography variant="body" color={COLORS.white}>
-                        {fmtDate(selectedLog.closedAt)}
-                      </Typography>
+                    <View style={[styles.metaRow, selectedLog.updatedAfterClosing && styles.rowDivider]}>
+                      <Text style={styles.metaLabel}>Closed</Text>
+                      <Text style={styles.metaValue}>{fmtDate(selectedLog.closedAt)}</Text>
                     </View>
                   )}
-                  <View style={styles.metaRow}>
-                    <Typography variant="caption" color={COLORS.zinc400}>Status</Typography>
-                    <Typography variant="body" weight="700" color={selectedLog.status === "open" ? COLORS.success : COLORS.zinc400}>
-                      {selectedLog.status.toUpperCase()}
-                    </Typography>
-                  </View>
                   {selectedLog.updatedAfterClosing && (
                     <View style={styles.metaRow}>
-                      <Typography variant="caption" color="#FFB300">Edited After Close</Typography>
-                      <Typography variant="body" weight="700" color="#FFB300">YES</Typography>
+                      <Text style={styles.metaLabel}>Edited after closing</Text>
+                      <Text style={[styles.metaValue, { color: COLORS.warning }]}>Yes</Text>
                     </View>
                   )}
-                </Surface>
+                </View>
 
-                {/* Financial Summary */}
-                <Typography variant="label" color={COLORS.zinc400} style={styles.modalSubheading}>
-                  FINANCIAL SUMMARY
-                </Typography>
+                {/* Financial summary */}
+                <SectionLabel>Summary</SectionLabel>
                 <View style={styles.financialStatsGrid}>
                   {[
-                    { label: "Starting Cash", value: fmt$(selectedLog.startingCash) },
-                    { label: "Revenue", value: fmt$(selectedLog.stats.revenue) },
-                    { label: "Purchases", value: fmt$(selectedLog.stats.purchases) },
-                    { label: "Cost of Cards Sold", value: fmt$(selectedLog.stats.costOfCardsSold) },
-                    { label: "Expenses", value: fmt$(selectedLog.stats.expenses) },
-                    { label: "Net Profit", value: fmt$(selectedLog.stats.profit), highlight: true },
-                    { label: "Margin", value: `${selectedLog.stats.profitMargin}%` },
-                    { label: "Expected End Cash", value: fmt$(selectedLog.stats.expectedEndingCash) },
+                    { label: "Starting cash", value: formatMoney(selectedLog.startingCash) },
+                    { label: "Revenue", value: formatMoney(selectedLog.stats.revenue) },
+                    { label: "Purchases", value: formatMoney(selectedLog.stats.purchases) },
+                    { label: "Cost of cards sold", value: formatMoney(selectedLog.stats.costOfCardsSold) },
+                    { label: "Expenses", value: formatMoney(selectedLog.stats.expenses) },
+                    { label: "Net profit", value: formatMoney(selectedLog.stats.profit), highlight: true },
+                    { label: "Margin", value: formatPercent(selectedLog.stats.profitMargin, false) },
+                    { label: "Expected end cash", value: formatMoney(selectedLog.stats.expectedEndingCash) },
                   ].map((s) => (
-                    <Surface key={s.label} variant="glass" padding="sm" style={styles.modalStatCard}>
-                      <Typography variant="caption" color={COLORS.zinc500} style={{ fontSize: 10 }}>{s.label}</Typography>
-                      <Typography variant="body" weight="800" color={s.highlight ? (parseFloat(selectedLog.stats.profit) >= 0 ? COLORS.success : COLORS.destructive) : COLORS.white}>
+                    <View key={s.label} style={styles.modalStatCard}>
+                      <Text style={styles.modalStatLabel} numberOfLines={1}>{s.label}</Text>
+                      <Text
+                        style={[
+                          styles.modalStatValue,
+                          s.highlight && { color: toNum(selectedLog.stats.profit) >= 0 ? COLORS.success : COLORS.dangerText },
+                        ]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                      >
                         {s.value}
-                      </Typography>
-                    </Surface>
+                      </Text>
+                    </View>
                   ))}
                 </View>
 
-                {/* Log stats */}
-                <Typography variant="label" color={COLORS.zinc400} style={styles.modalSubheading}>
-                  ACTIVITY COUNTERS
-                </Typography>
-                <View style={[styles.metaRow, { paddingHorizontal: SPACING.sm, marginBottom: SPACING.md }]}>
-                  <Typography variant="body" color={COLORS.zinc300}>Cards Bought: {selectedLog.stats.cardsBought}</Typography>
-                  <Typography variant="body" color={COLORS.zinc300}>Cards Sold: {selectedLog.stats.cardsSold}</Typography>
-                  <Typography variant="body" color={COLORS.zinc300}>Trades: {selectedLog.stats.trades}</Typography>
+                {/* Activity counters */}
+                <SectionLabel>Activity</SectionLabel>
+                <View style={styles.countersRow}>
+                  {[
+                    { label: "Bought", value: selectedLog.stats.cardsBought },
+                    { label: "Sold", value: selectedLog.stats.cardsSold },
+                    { label: "Trades", value: selectedLog.stats.trades },
+                  ].map((c) => (
+                    <View key={c.label} style={styles.counter}>
+                      <Text style={styles.counterValue}>{c.value}</Text>
+                      <Text style={styles.counterLabel}>{c.label}</Text>
+                    </View>
+                  ))}
                 </View>
 
-                {/* Transactions Feed */}
-                <Typography variant="label" color={COLORS.zinc400} style={styles.modalSubheading}>
-                  LOG TRANSACTION FEED
-                </Typography>
+                {/* Transactions */}
+                <SectionLabel>Transactions</SectionLabel>
                 {logTransactions.length === 0 ? (
-                  <Surface variant="glass" padding="md" style={{ alignItems: "center" }}>
-                    <Typography variant="body" color={COLORS.zinc500}>No entries recorded in this daily log.</Typography>
-                  </Surface>
+                  <View style={styles.group}>
+                    <Text style={styles.emptyInline}>No entries in this log yet.</Text>
+                  </View>
                 ) : (
-                  logTransactions.map((tx: any) => {
-                    const isExpense = tx.type === "expense";
-                    const isSell = tx.type === "sell";
-                    const isTrade = tx.type === "trade";
-                    const isBuy = tx.type === "buy";
+                  <View style={styles.group}>
+                    {logTransactions.map((tx: any, idx: number) => {
+                      const isExpense = tx.type === "expense";
+                      const isSell = tx.type === "sell";
+                      const isTrade = tx.type === "trade";
+                      const isBuy = tx.type === "buy";
 
-                    const amtColor = isExpense
-                      ? COLORS.destructive
-                      : isSell
-                      ? COLORS.success
-                      : isTrade
-                      ? "#00C853"
-                      : COLORS.primaryLight;
+                      const amtColor = isExpense
+                        ? COLORS.dangerText
+                        : isSell
+                        ? COLORS.success
+                        : isTrade
+                        ? COLORS.success
+                        : COLORS.text;
 
-                    const sign = isExpense ? "-" : isSell ? "+" : isBuy ? "-" : "";
+                      const sign = isExpense ? "-" : isSell ? "+" : isBuy ? "-" : "";
 
-                    let formattedAmountStr = `${sign}${fmt$(tx.amount)}`;
-                    if (isTrade) {
-                      const num = parseFloat(String(tx.amount || 0));
-                      if (num > 0) formattedAmountStr = `+${fmt$(num)}`;
-                      else if (num < 0) formattedAmountStr = `-${fmt$(Math.abs(num))}`;
-                      else formattedAmountStr = "Straight Trade";
-                    }
+                      let formattedAmountStr = `${sign}${formatMoney(tx.amount)}`;
+                      if (isTrade) {
+                        const num = parseFloat(String(tx.amount || 0));
+                        if (num > 0) formattedAmountStr = `+${formatMoney(num)}`;
+                        else if (num < 0) formattedAmountStr = `-${formatMoney(Math.abs(num))}`;
+                        else formattedAmountStr = "Even trade";
+                      }
 
-                    return (
-                      <Surface key={tx.id} variant="glass" padding="md" style={styles.txRow}>
-                        <View style={{ flex: 1, gap: 2 }}>
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                            <View
-                              style={[
-                                styles.txBadge,
-                                {
-                                  backgroundColor: isExpense
-                                    ? "rgba(224, 0, 28, 0.15)"
-                                    : isSell
-                                    ? "rgba(0, 200, 83, 0.15)"
-                                    : isTrade
-                                    ? "rgba(0, 200, 83, 0.15)"
-                                    : "rgba(33, 150, 243, 0.15)",
-                                },
-                              ]}
-                            >
-                              <Typography
-                                variant="caption"
-                                weight="800"
-                                style={{
-                                  fontSize: 9,
-                                  color: isExpense
-                                    ? COLORS.destructive
-                                    : isSell
-                                    ? COLORS.success
-                                    : isTrade
-                                    ? "#00C853"
-                                    : COLORS.primaryLight,
-                                }}
-                              >
-                                {isTrade ? "TRADE" : tx.type.toUpperCase()}
-                              </Typography>
+                      const pill = isBuy
+                        ? { bg: "rgba(37,99,235,0.16)", fg: COLORS.primaryText }
+                        : isSell
+                        ? { bg: "rgba(232,0,28,0.14)", fg: COLORS.dangerText }
+                        : { bg: COLORS.surfaceRaised, fg: COLORS.textSecondary };
+
+                      return (
+                        <View
+                          key={tx.id}
+                          style={[styles.txRow, idx < logTransactions.length - 1 && styles.rowDivider]}
+                        >
+                          <View style={{ flex: 1, gap: 4 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                              <View style={[styles.pill, { backgroundColor: pill.bg, borderColor: "transparent" }]}>
+                                <Text style={[styles.pillText, { color: pill.fg }]}>
+                                  {isTrade ? "Trade" : String(tx.type)}
+                                </Text>
+                              </View>
+                              <Text style={styles.logMeta}>{fmtTime(tx.time)}</Text>
                             </View>
-                            <Typography variant="caption" color={COLORS.zinc400}>
-                              {fmtTime(tx.time)}
-                            </Typography>
+                            <Text style={styles.txTitle} numberOfLines={1}>
+                              {tx.description || (isTrade ? "Trade" : "Transaction")}
+                            </Text>
                           </View>
-                          <Typography variant="body" weight="600" color={COLORS.white} numberOfLines={1}>
-                            {tx.description || (isTrade ? "Trade Transaction" : "Transaction")}
-                          </Typography>
-                        </View>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING.sm }}>
-                          <Typography variant="body" weight="800" color={amtColor}>
-                            {formattedAmountStr}
-                          </Typography>
-                          <TouchableOpacity
+                          <Text style={[styles.txAmount, { color: amtColor }]}>{formattedAmountStr}</Text>
+                          <IconButton
+                            icon="create-outline"
+                            label="Edit entry"
+                            size={ICON_SIZE.md}
+                            color={COLORS.textSecondary}
                             onPress={() =>
                               setEditingTx({
                                 id: tx.id,
@@ -615,27 +754,27 @@ function DailyLogsTab() {
                                 channel: tx.channel,
                               })
                             }
-                            style={{ padding: 4 }}
-                          >
-                            <Ionicons name="pencil-outline" size={18} color="#FFB300" />
-                          </TouchableOpacity>
-                          <TouchableOpacity onPress={() => handleDeleteItem(tx.id, tx.type)} style={{ padding: 4 }}>
-                            <Ionicons name="trash-outline" size={18} color={COLORS.destructive} />
-                          </TouchableOpacity>
+                          />
+                          <IconButton
+                            icon="trash-outline"
+                            label="Delete entry"
+                            size={ICON_SIZE.md}
+                            color={COLORS.textMuted}
+                            onPress={() => handleDeleteItem(tx.id, tx.type)}
+                          />
                         </View>
-                      </Surface>
-                    );
-                  })
+                      );
+                    })}
+                  </View>
                 )}
 
-                {/* Close log button */}
                 {selectedLog.status === "open" && (
                   <Button
-                    label={isClosingLog ? "Closing..." : "Close Daily Log"}
+                    label="Close Daily Log"
                     onPress={handleCloseDailyLog}
-                    variant="outline"
-                    disabled={isClosingLog}
-                    style={{ marginTop: SPACING.xl, borderColor: COLORS.destructive }}
+                    variant="destructive"
+                    loading={isClosingLog}
+                    style={{ marginTop: 32 }}
                   />
                 )}
               </ScrollView>
@@ -644,51 +783,62 @@ function DailyLogsTab() {
         </SafeAreaView>
       </Modal>
 
-      {/* Edit Details Sub-Modal */}
+      {/* Edit log details */}
       <Modal visible={showEdit} transparent animationType="fade" onRequestClose={() => setShowEdit(false)}>
-        <TouchableOpacity style={styles.editBackdrop} activeOpacity={1} onPress={() => setShowEdit(false)}>
-          <Surface variant="elevated" padding="lg" style={styles.editModalCard}>
-            <Typography variant="h3" weight="800" color={COLORS.white} style={{ marginBottom: SPACING.md }}>
-              Edit Log Details
-            </Typography>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <Pressable
+            style={styles.editBackdrop}
+            onPress={() => setShowEdit(false)}
+            accessibilityLabel="Close"
+            accessibilityRole="button"
+          >
+            <Pressable style={styles.editModalCard} onPress={() => {}} accessible={false}>
+              <Text style={styles.editTitle}>Edit log</Text>
 
-            <Typography variant="label" color={COLORS.zinc400} style={{ marginBottom: 4 }}>
-              LOG NAME / EVENT
-            </Typography>
-            <TextInput
-              value={editName}
-              onChangeText={setEditName}
-              placeholder="e.g. Dallas Card Show"
-              placeholderTextColor={COLORS.zinc500}
-              style={styles.editInput}
-            />
-
-            <Typography variant="label" color={COLORS.zinc400} style={{ marginTop: SPACING.md, marginBottom: 4 }}>
-              STARTING CASH
-            </Typography>
-            <TextInput
-              value={editStartingCash}
-              onChangeText={setEditStartingCash}
-              placeholder="e.g. 500"
-              placeholderTextColor={COLORS.zinc500}
-              keyboardType="numeric"
-              style={styles.editInput}
-            />
-
-            <View style={styles.editActions}>
-              <TouchableOpacity onPress={() => setShowEdit(false)} style={styles.cancelBtn}>
-                <Typography variant="body" color={COLORS.zinc400}>Cancel</Typography>
-              </TouchableOpacity>
-              <Button
-                label={isSavingEdit ? "Saving..." : "Save Details"}
-                onPress={handleSaveEdit}
-                variant="primary"
-                disabled={isSavingEdit}
-                style={{ flex: 1 }}
+              <Text style={styles.fieldLabel}>Name</Text>
+              <TextInput
+                value={editName}
+                onChangeText={setEditName}
+                placeholder="e.g. Dallas Card Show"
+                placeholderTextColor={COLORS.textMuted}
+                selectionColor={COLORS.primaryText}
+                style={styles.editInput}
+                accessibilityLabel="Log name"
               />
-            </View>
-          </Surface>
-        </TouchableOpacity>
+
+              <Text style={[styles.fieldLabel, { marginTop: 16 }]}>Starting cash</Text>
+              <TextInput
+                value={editStartingCash}
+                onChangeText={setEditStartingCash}
+                placeholder="e.g. 500"
+                placeholderTextColor={COLORS.textMuted}
+                selectionColor={COLORS.primaryText}
+                keyboardType="numeric"
+                style={styles.editInput}
+                accessibilityLabel="Starting cash"
+              />
+
+              <View style={styles.editActions}>
+                <Button
+                  label="Cancel"
+                  variant="secondary"
+                  onPress={() => setShowEdit(false)}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  label="Save"
+                  onPress={handleSaveEdit}
+                  variant="primary"
+                  loading={isSavingEdit}
+                  style={{ flex: 1 }}
+                />
+              </View>
+            </Pressable>
+          </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
       <EditTransactionModal
         visible={!!editingTx}
@@ -703,62 +853,37 @@ function DailyLogsTab() {
   );
 }
 
+// ─── Screen ───
+
+const TOP_TABS: { key: TopTab; label: string }[] = [
+  { key: "performance", label: "Performance" },
+  { key: "logs", label: "Daily logs" },
+];
+
+const PERIODS: { key: Period; label: string }[] = [
+  { key: "today", label: "Today" },
+  { key: "week", label: "7 days" },
+  { key: "month", label: "30 days" },
+  { key: "ytd", label: "YTD" },
+];
+
 function ReportsScreen() {
   const [topTab, setTopTab] = useState<TopTab>("performance");
   const [period, setPeriod] = useState<Period>("today");
   useRefetchDashboardOnFocus();
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
-      {/* Screen Header */}
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Typography variant="h1" weight="800">Reports</Typography>
-          <Typography variant="caption" color={COLORS.zinc400}>
-            {topTab === "performance" ? "Financial analytics & channel metrics" : "Daily logs & show transaction session history"}
-          </Typography>
-        </View>
-      </View>
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }} edges={["top", "left", "right"]}>
+      <ScreenHeader
+        size="large"
+        title="Reports"
+        subtitle={topTab === "performance" ? "Profit, sales and costs" : "Every show and selling day"}
+      />
 
-      {/* Top Selector Bar */}
-      <View style={styles.topSelectorBar}>
-        <TouchableOpacity
-          style={[styles.topTabBtn, topTab === "performance" && styles.topTabBtnActive]}
-          onPress={() => setTopTab("performance")}
-        >
-          <Typography variant="body" weight="700" color={topTab === "performance" ? COLORS.white : COLORS.zinc500}>
-            Performance
-          </Typography>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.topTabBtn, topTab === "logs" && styles.topTabBtnActive]}
-          onPress={() => setTopTab("logs")}
-        >
-          <Typography variant="body" weight="700" color={topTab === "logs" ? COLORS.white : COLORS.zinc500}>
-            Daily Logs
-          </Typography>
-        </TouchableOpacity>
-      </View>
+      <Segmented options={TOP_TABS} value={topTab} onChange={setTopTab} style={styles.topSegment} />
 
-      {/* Period Tabs (Only for Performance view) */}
       {topTab === "performance" && (
-        <View style={styles.periodTabs}>
-          {(["today", "week", "month", "ytd"] as Period[]).map((p) => (
-            <TouchableOpacity
-              key={p}
-              style={[styles.periodTab, period === p && styles.periodTabActive]}
-              onPress={() => setPeriod(p)}
-            >
-              <Typography
-                variant="body"
-                weight={period === p ? "700" : "600"}
-                color={period === p ? COLORS.white : COLORS.zinc500}
-              >
-                {p === "today" ? "Today" : p === "week" ? "7 Days" : p === "month" ? "30 Days" : "YTD"}
-              </Typography>
-            </TouchableOpacity>
-          ))}
-        </View>
+        <Segmented options={PERIODS} value={period} onChange={setPeriod} style={styles.periodSegment} />
       )}
 
       {topTab === "performance" ? <PerformanceTab period={period} /> : <DailyLogsTab />}
@@ -769,197 +894,356 @@ function ReportsScreen() {
 export default ReportsScreen;
 
 const styles = StyleSheet.create({
-  header: {
+  // Segmented controls
+  segment: {
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.md,
-    paddingBottom: SPACING.xs,
-  },
-  topSelectorBar: {
-    flexDirection: "row",
-    backgroundColor: COLORS.zinc900,
-    marginHorizontal: SPACING.lg,
-    marginTop: SPACING.sm,
-    marginBottom: SPACING.md,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
     padding: 4,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  topTabBtn: {
+  segmentBtn: {
     flex: 1,
-    paddingVertical: SPACING.sm,
-    alignItems: "center",
+    height: 36,
     borderRadius: RADIUS.sm,
-  },
-  topTabBtnActive: {
-    backgroundColor: COLORS.zinc800,
-  },
-  periodTabs: {
-    flexDirection: "row",
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-    marginHorizontal: SPACING.lg,
-  },
-  periodTab: {
-    flex: 1,
-    paddingVertical: SPACING.md,
-    alignItems: "center",
-    borderBottomWidth: 2,
-    borderBottomColor: "transparent",
-  },
-  periodTabActive: {
-    borderBottomColor: COLORS.primary,
-  },
-  scrollContent: {
-    paddingBottom: SPACING.xl,
-    paddingTop: SPACING.lg,
-  },
-  heroCard: {
-    marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.md,
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 120,
-    backgroundColor: "rgba(30, 30, 30, 0.45)",
+    paddingHorizontal: 4,
+  },
+  segmentBtnActive: {
+    backgroundColor: COLORS.surfaceRaised,
+  },
+  segmentText: {
+    ...TYPE.subhead,
+    fontWeight: "600",
+    color: COLORS.textMuted,
+  },
+  segmentTextActive: {
+    color: COLORS.text,
+  },
+  topSegment: {
+    marginHorizontal: 20,
+  },
+  periodSegment: {
+    marginHorizontal: 20,
+    marginTop: 12,
+  },
+
+  // Shared text
+  overline: {
+    ...TYPE.overline,
+    color: COLORS.textMuted,
+  },
+
+  // Performance
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: FLOATING_CLEARANCE,
+  },
+  hero: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    marginBottom: 12,
+  },
+  heroValue: {
+    ...TYPE.display,
+    ...TYPE.tabular,
+    marginTop: 6,
+  },
+  heroCaption: {
+    ...TYPE.footnote,
+    ...TYPE.tabular,
+    color: COLORS.textSecondary,
+    marginTop: 2,
   },
   metricsGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: SPACING.md,
-    paddingHorizontal: SPACING.lg,
+    justifyContent: "space-between",
+    rowGap: 12,
   },
-  metricCard: {
-    width: "47%",
-    minHeight: 90,
-    justifyContent: "center",
+  tile: {
+    width: "48.3%",
   },
+  tileWide: {
+    width: "100%",
+  },
+  tileInner: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 16,
+    minHeight: 84,
+  },
+  tileValue: {
+    ...TYPE.title3,
+    ...TYPE.tabular,
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: "700",
+    color: COLORS.text,
+    marginTop: 6,
+  },
+  tileCaption: {
+    ...TYPE.caption,
+    color: COLORS.textMuted,
+    marginTop: 2,
+  },
+
+  // Daily logs list
   searchContainer: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: COLORS.zinc900,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADIUS.md,
-    marginHorizontal: SPACING.lg,
-    paddingHorizontal: SPACING.md,
+    marginHorizontal: 20,
+    marginTop: 12,
+    paddingLeft: 14,
+    paddingRight: 2,
     height: 48,
-    marginBottom: SPACING.md,
   },
   searchIcon: {
-    marginRight: SPACING.sm,
+    marginRight: 8,
   },
   searchInput: {
     flex: 1,
-    color: COLORS.white,
-    fontSize: 15,
+    height: "100%",
+    color: COLORS.text,
+    fontSize: 16,
+    paddingVertical: 0,
   },
   logsListContainer: {
-    paddingHorizontal: SPACING.lg,
-    paddingBottom: SPACING.xl,
+    paddingHorizontal: 20,
+    paddingBottom: FLOATING_CLEARANCE,
+    paddingTop: 0,
   },
-  section: {
-    marginBottom: SPACING.sm,
-  },
-  sectionHeader: {
-    marginBottom: SPACING.sm,
-    fontSize: 12,
-  },
-  logCard: {
-    marginBottom: SPACING.sm,
-  },
-  updatedBadge: {
-    backgroundColor: "rgba(255, 179, 0, 0.15)",
-    paddingVertical: 2,
-    paddingHorizontal: 6,
-    borderRadius: 4,
+  group: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: "rgba(255, 179, 0, 0.3)",
+    borderColor: COLORS.border,
+    overflow: "hidden",
   },
+  rowDivider: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.border,
+  },
+  logRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    minHeight: 68,
+    gap: 12,
+  },
+  logTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  logName: {
+    ...TYPE.headline,
+    color: COLORS.text,
+    flexShrink: 1,
+  },
+  logMeta: {
+    ...TYPE.caption,
+    color: COLORS.textMuted,
+  },
+  logProfit: {
+    ...TYPE.headline,
+    ...TYPE.tabular,
+  },
+  pill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: RADIUS.xs,
+    borderWidth: 1,
+  },
+  pillOpen: {
+    backgroundColor: "rgba(34,197,94,0.12)",
+    borderColor: "rgba(34,197,94,0.35)",
+  },
+  pillNeutral: {
+    backgroundColor: COLORS.surfaceRaised,
+    borderColor: COLORS.border,
+  },
+  pillWarning: {
+    backgroundColor: "rgba(251,191,36,0.12)",
+    borderColor: "rgba(251,191,36,0.35)",
+  },
+  pillText: {
+    fontSize: 12,
+    lineHeight: 14,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+  },
+
+  // Details sheet
   modalContainer: {
     flex: 1,
     backgroundColor: COLORS.background,
   },
-  modalHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
+  headerTextBtn: {
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: 12,
     alignItems: "center",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    justifyContent: "center",
+  },
+  headerTextBtnLabel: {
+    ...TYPE.headline,
+    color: COLORS.primaryText,
   },
   modalScroll: {
-    padding: SPACING.lg,
-  },
-  modalSubheading: {
-    marginTop: SPACING.lg,
-    marginBottom: SPACING.sm,
-    fontSize: 11,
+    paddingHorizontal: 20,
+    paddingTop: 8,
   },
   metaRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: 4,
+    paddingHorizontal: 16,
+    minHeight: 48,
+    gap: 12,
+  },
+  metaLabel: {
+    ...TYPE.subhead,
+    color: COLORS.textSecondary,
+  },
+  metaValue: {
+    ...TYPE.subhead,
+    ...TYPE.tabular,
+    color: COLORS.text,
+    flexShrink: 1,
+    textAlign: "right",
   },
   financialStatsGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: SPACING.sm,
-    marginBottom: SPACING.md,
+    justifyContent: "space-between",
+    rowGap: 8,
   },
   modalStatCard: {
-    width: "48%",
-    minHeight: 64,
-    justifyContent: "center",
+    width: "48.8%",
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+  },
+  modalStatLabel: {
+    ...TYPE.caption,
+    color: COLORS.textMuted,
+  },
+  modalStatValue: {
+    ...TYPE.headline,
+    ...TYPE.tabular,
+    color: COLORS.text,
+    marginTop: 4,
+  },
+  countersRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  counter: {
+    flex: 1,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  counterValue: {
+    ...TYPE.title3,
+    ...TYPE.tabular,
+    color: COLORS.text,
+  },
+  counterLabel: {
+    ...TYPE.caption,
+    color: COLORS.textMuted,
+    marginTop: 2,
+  },
+  emptyInline: {
+    ...TYPE.subhead,
+    color: COLORS.textMuted,
+    textAlign: "center",
+    paddingVertical: 20,
   },
   txRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 4,
+    paddingLeft: 16,
+    paddingRight: 4,
+    paddingVertical: 10,
+    gap: 4,
   },
-  txBadge: {
-    paddingVertical: 2,
-    paddingHorizontal: 6,
-    borderRadius: 4,
+  txTitle: {
+    ...TYPE.subhead,
+    fontWeight: "600",
+    color: COLORS.text,
   },
+  txAmount: {
+    ...TYPE.subhead,
+    ...TYPE.tabular,
+    fontWeight: "600",
+    marginLeft: 8,
+  },
+
+  // Edit log dialog
   editBackdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.6)",
     justifyContent: "center",
     alignItems: "center",
-    padding: SPACING.xl,
+    padding: 24,
   },
   editModalCard: {
     width: "100%",
-    backgroundColor: COLORS.zinc900,
-    borderRadius: RADIUS.lg,
-  },
-  editInput: {
-    backgroundColor: COLORS.zinc800,
-    color: COLORS.white,
-    height: 48,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: SPACING.md,
-    fontSize: 15,
+    maxWidth: 420,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.xl,
     borderWidth: 1,
     borderColor: COLORS.border,
-    marginBottom: SPACING.md,
+    padding: 20,
+  },
+  editTitle: {
+    ...TYPE.title3,
+    color: COLORS.text,
+    marginBottom: 16,
+  },
+  fieldLabel: {
+    ...TYPE.overline,
+    color: COLORS.textMuted,
+    marginBottom: 8,
+  },
+  editInput: {
+    backgroundColor: COLORS.surfaceRaised,
+    color: COLORS.text,
+    height: 48,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 14,
+    paddingVertical: 0,
+    fontSize: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   editActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: SPACING.md,
-    marginTop: SPACING.sm,
-  },
-  cancelBtn: {
-    paddingVertical: 12,
-    paddingHorizontal: SPACING.lg,
+    gap: 12,
+    marginTop: 24,
   },
 });

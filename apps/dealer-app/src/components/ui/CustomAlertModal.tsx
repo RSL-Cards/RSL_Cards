@@ -1,7 +1,8 @@
 import React from 'react';
-import { Modal, View, Text, TouchableOpacity, StyleSheet, Pressable } from 'react-native';
+import { Modal, View, Text, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING } from '../../constants/theme';
+import { COLORS, ICON_SIZE, RADIUS, TYPE } from '../../constants/theme';
+import { Button } from './Button';
 
 export interface CustomAlertModalProps {
   visible: boolean;
@@ -14,6 +15,12 @@ export interface CustomAlertModalProps {
   onConfirm: () => void;
   onCancel?: () => void;
 }
+
+const VARIANT = {
+  danger: { icon: COLORS.dangerText, button: 'destructive' as const },
+  warning: { icon: COLORS.warning, button: 'primary' as const },
+  info: { icon: COLORS.primaryText, button: 'primary' as const },
+};
 
 export function CustomAlertModal({
   visible,
@@ -28,40 +35,38 @@ export function CustomAlertModal({
 }: CustomAlertModalProps) {
   if (!visible) return null;
 
-  const accentColor =
-    variant === 'danger'
-      ? COLORS.destructive
-      : variant === 'warning'
-      ? COLORS.warning
-      : COLORS.primary;
+  const tone = VARIANT[variant];
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel || onConfirm}>
       <Pressable style={styles.overlay} onPress={onCancel || onConfirm}>
-        <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
-          <View style={[styles.iconWrap, { backgroundColor: `${accentColor}20`, borderColor: `${accentColor}40` }]}>
-            <Ionicons name={iconName} size={28} color={accentColor} />
+        <Pressable
+          style={styles.card}
+          onPress={(e) => e.stopPropagation()}
+          accessibilityRole="alert"
+          accessibilityViewIsModal
+        >
+          <View style={[styles.iconWrap, { backgroundColor: `${tone.icon}1F`, borderColor: `${tone.icon}40` }]}>
+            <Ionicons name={iconName} size={ICON_SIZE.lg} color={tone.icon} />
           </View>
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.message}>{message}</Text>
 
           <View style={styles.actions}>
             {cancelText ? (
-              <TouchableOpacity
-                style={styles.cancelBtn}
-                onPress={onCancel}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.cancelText}>{cancelText}</Text>
-              </TouchableOpacity>
+              <Button
+                label={cancelText}
+                variant="secondary"
+                onPress={() => onCancel?.()}
+                style={styles.action}
+              />
             ) : null}
-            <TouchableOpacity
-              style={[styles.confirmBtn, { backgroundColor: accentColor }]}
+            <Button
+              label={confirmText}
+              variant={tone.button}
               onPress={onConfirm}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.confirmText}>{confirmText}</Text>
-            </TouchableOpacity>
+              style={styles.action}
+            />
           </View>
         </Pressable>
       </Pressable>
@@ -72,74 +77,51 @@ export function CustomAlertModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: SPACING.lg,
+    padding: 24,
   },
   card: {
     width: '100%',
-    maxWidth: 340,
-    backgroundColor: '#0D0D0D',
+    maxWidth: 360,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.xl,
-    padding: SPACING.xl,
+    paddingHorizontal: 20,
+    paddingTop: 24,
+    paddingBottom: 20,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#252525',
+    borderColor: COLORS.border,
   },
   iconWrap: {
-    width: 56,
-    height: 56,
+    width: 52,
+    height: 52,
     borderRadius: RADIUS.full,
     borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: SPACING.md,
+    marginBottom: 16,
   },
   title: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '800',
+    ...TYPE.title3,
+    color: COLORS.text,
     textAlign: 'center',
-    marginBottom: SPACING.xs,
+    marginBottom: 6,
   },
   message: {
-    color: COLORS.zinc400,
-    fontSize: 14,
-    textAlign: 'center',
+    ...TYPE.subhead,
     lineHeight: 20,
-    marginBottom: SPACING.xl,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginBottom: 24,
   },
   actions: {
     flexDirection: 'row',
-    gap: SPACING.md,
+    gap: 12,
     width: '100%',
   },
-  cancelBtn: {
+  action: {
     flex: 1,
-    height: 44,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: '#252525',
-    backgroundColor: '#141414',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  cancelText: {
-    color: COLORS.zinc300,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  confirmBtn: {
-    flex: 1,
-    height: 44,
-    borderRadius: RADIUS.lg,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  confirmText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
   },
 });

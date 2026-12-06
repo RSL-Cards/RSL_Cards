@@ -1,30 +1,33 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useEffect } from "react";
 import {
   View,
   Text,
-  TouchableOpacity,
   ScrollView,
   StyleSheet,
   FlatList,
   ActivityIndicator,
-  Image,
   Modal,
-  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import RSLLoader from "../../src/components/RSLLoader";
 import { Ionicons } from "@expo/vector-icons";
 import { useInventory, useInventorySummary } from "../../src/hooks/useCardScan";
-import { inventoryService } from "../../src/services/cardService";
 import { useAuthStore } from "../../src/stores/authStore";
-import { COLORS, SPACING, RADIUS, SHADOWS } from "../../src/constants/theme";
-import { Typography } from "../../src/components/ui/Typography";
+import { COLORS, SPACING, RADIUS, TYPE, ICON_SIZE } from "../../src/constants/theme";
 import { Surface } from "../../src/components/ui/Surface";
 import { Button } from "../../src/components/ui/Button";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { IconButton } from "../../src/components/ui/IconButton";
+import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
+import { CardThumb } from "../../src/components/ui/CardThumb";
+import { GradeBadge } from "../../src/components/ui/GradeBadge";
+import { EmptyState } from "../../src/components/ui/EmptyState";
+import { FadeInView } from "../../src/components/ui/FadeInView";
+import { SkeletonRow } from "../../src/components/ui/Skeleton";
+import { SectionLabel } from "../../src/components/ui/SectionLabel";
+import { formatMoney, formatMoneyShort, formatSignedMoney, formatPercent } from "../../src/utils/format";
 import { useSyncStore } from "../../src/stores/syncStore";
-import { CustomAlertModal } from "../../src/components/ui/CustomAlertModal";
 
 const ALL_SPORTS = [
   { key: "Football", iconName: "american-football-outline" as const },
@@ -35,6 +38,9 @@ const ALL_SPORTS = [
   { key: "MMA", iconName: "fitness-outline" as const },
   { key: "Other", iconName: "medal-outline" as const },
 ];
+
+/** Space left under the last row so the floating "Ask RSL" button never covers it. */
+const LIST_BOTTOM_PADDING = 140;
 
 export function getGradeConfig(gradeKey?: string, item?: any) {
   const company = (item?.grade_company || item?.gradeCompany || '').toUpperCase().trim()
@@ -69,22 +75,22 @@ export function getGradeConfig(gradeKey?: string, item?: any) {
   const label = `${finalCompany} ${finalValue}`.trim()
 
   let bg = COLORS.zinc800
-  let color = '#FFD700'
+  let color = COLORS.warning
 
   if (finalCompany === 'PSA') {
     if (finalValue === '10') {
-      bg = '#FFD700'
+      bg = COLORS.warning
       color = COLORS.zinc950
     } else {
       bg = COLORS.zinc800
-      color = '#FFD700'
+      color = COLORS.warning
     }
   } else if (finalCompany === 'BGS') {
     bg = COLORS.primaryLight
     color = COLORS.white
   } else if (finalCompany === 'SGC') {
     bg = COLORS.zinc800
-    color = '#00C853'
+    color = COLORS.success
   } else if (finalCompany === 'CGC') {
     bg = '#0088FF'
     color = COLORS.white
@@ -93,35 +99,19 @@ export function getGradeConfig(gradeKey?: string, item?: any) {
   return { bg, color, label }
 }
 
-function GradeChip({ gradeKey, item }: { gradeKey: string; item?: any }) {
-  const cfg = getGradeConfig(gradeKey, item)
-  return (
-    <View style={[styles.gradeChip, { backgroundColor: cfg.bg }]}>
-      <Typography variant="label" color={cfg.color} style={{ fontWeight: '800' }}>
-        {cfg.label}
-      </Typography>
-    </View>
-  )
-}
-
 function StatusDot({ status }: { status: string }) {
-  const color = status === "listed" ? COLORS.success : COLORS.zinc500;
+  const isListed = status === "listed";
+  const label = status ? status.charAt(0).toUpperCase() + status.slice(1) : "";
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING.xs }}>
-      <View
-        style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }}
-      />
-      <Typography variant="caption" weight="600" color={color} style={{ textTransform: "uppercase", letterSpacing: 0.5, fontSize: 10 }}>
-        {status}
-      </Typography>
+    <View style={styles.statusWrap}>
+      <View style={[styles.statusDot, { backgroundColor: isListed ? COLORS.success : COLORS.textMuted }]} />
+      <Text style={[styles.caption, { color: isListed ? COLORS.success : COLORS.textMuted }]}>{label}</Text>
     </View>
   );
 }
 
-
-function InventoryCard({ item, onDelete }: { item: any; onDelete: (item: any) => void }) {
+function InventoryCard({ item, index }: { item: any; index: number }) {
   const router = useRouter();
-  const queryClient = useQueryClient();
   const costBasis = parseFloat(item.cost_basis ?? "0");
   const maxActive = parseFloat(item.grade_highest_active ?? item.max_active_listing_price ?? "0");
   const marketValue = maxActive > 0 ? maxActive : parseFloat(item.current_market_value ?? "0");
@@ -146,127 +136,96 @@ function InventoryCard({ item, onDelete }: { item: any; onDelete: (item: any) =>
   }
   const daysHeld = Math.max(1, Math.ceil((Date.now() - addedAt.getTime()) / 86400000));
   const isAging = daysHeld >= 60;
-  const isLoss = unrealizedGain < 0;
-  const gainColor = unrealizedGain >= 0 ? COLORS.success : COLORS.destructive;
+  const gainColor = unrealizedGain >= 0 ? COLORS.success : COLORS.dangerText;
   const status = item.listing_status ?? "unlisted";
+  const hasMarket = marketValue > 0;
+  const gradeLabel = getGradeConfig(item.grade_key, item).label;
 
-  const accentColor =
-    isAging && isLoss
-      ? COLORS.destructive
-      : isAging
-        ? COLORS.warning
-        : isLoss
-          ? COLORS.destructive
-          : null;
-
-  const initials = (item.player_name ?? "?")
-    .split(" ")
-    .map((w: string) => w[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
+  const setLine = [
+    [item.year, item.set_name].filter(Boolean).join(" "),
+    item.variation || null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <TouchableOpacity onPress={() => router.push(`/inventory/${item.id}`)} activeOpacity={0.75}>
-      <Surface
-        variant="elevated"
-        style={[
-          styles.card,
-          accentColor ? { borderLeftColor: accentColor, borderLeftWidth: 3 } : null,
-        ]}
+    <FadeInView index={index}>
+      <Tappable
+        onPress={() => router.push(`/inventory/${item.id}`)}
+        accessibilityLabel={`${item.player_name}, ${gradeLabel}`}
+        accessibilityHint="Opens card details"
+        style={styles.card}
       >
-        <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
-          {/* Thumbnail */}
-          <View style={styles.thumb}>
-            {item.photos?.[0] ? (
-              <Image source={{ uri: item.photos[0] }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-            ) : (
-              <Typography variant="h3" weight="800" color={COLORS.zinc500}>{initials}</Typography>
-            )}
-            {item.quantity > 1 && (
-              <View style={styles.qtyBadge}>
-                <Typography variant="caption" weight="700" color={COLORS.white} style={{ fontSize: 9 }}>×{item.quantity}</Typography>
-              </View>
-            )}
+        <View>
+          <CardThumb uri={item.photos?.[0]} width={56} />
+          {item.quantity > 1 && (
+            <View style={styles.qtyBadge}>
+              <Text style={styles.qtyBadgeText}>×{item.quantity}</Text>
+            </View>
+          )}
+        </View>
+
+        <View style={{ flex: 1, marginLeft: 12 }}>
+          {/* Name + grade */}
+          <View style={styles.row}>
+            <Text style={styles.playerName} numberOfLines={1}>
+              {item.player_name}
+            </Text>
+            <GradeBadge grade={gradeLabel} />
           </View>
 
-          {/* Main content */}
-          <View style={{ flex: 1, marginLeft: SPACING.md }}>
-            {/* Row 1 — name + grade + delete */}
-            <View style={styles.row}>
-              <Typography variant="body" weight="700" numberOfLines={1} style={{ flex: 1, marginRight: SPACING.xs }}>
-                {item.player_name}
-              </Typography>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <GradeChip gradeKey={item.grade_key} item={item} />
-                <TouchableOpacity
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    onDelete(item);
-                  }}
-                  style={{ padding: 4 }}
-                >
-                  <Ionicons name="trash-outline" size={16} color="#ef4444" />
-                </TouchableOpacity>
-              </View>
+          {/* Set info */}
+          {!!setLine && (
+            <Text style={styles.setLine} numberOfLines={1}>
+              {setLine}
+            </Text>
+          )}
+
+          {/* Prices */}
+          <View style={[styles.row, { marginTop: 10, gap: 0 }]}>
+            <View style={styles.priceBlock}>
+              <Text style={styles.priceLabel}>Cost</Text>
+              <Text style={[styles.priceValue, { color: COLORS.textSecondary }]} numberOfLines={1}>
+                {formatMoneyShort(costBasis)}
+              </Text>
             </View>
-
-            {/* Row 2 — set info */}
-            <Typography variant="caption" color={COLORS.zinc500} numberOfLines={1} style={{ marginTop: 2 }}>
-              {item.year} {item.set_name}
-              {item.variation ? ` · ${item.variation}` : ""}
-            </Typography>
-
-            {/* Row 3 — prices */}
-            <View style={[styles.row, { marginTop: SPACING.sm }]}>
-              <View style={styles.priceBlock}>
-                <Typography variant="label" color={COLORS.zinc500}>COST</Typography>
-                <Typography variant="body" weight="600" color={COLORS.zinc400}>
-                  ${costBasis.toLocaleString()}
-                </Typography>
-              </View>
-              <View style={styles.priceDivider} />
-              <View style={styles.priceBlock}>
-                <Typography variant="label" color={COLORS.zinc500}>MARKET</Typography>
-                <Typography variant="body" weight="700" color={COLORS.white}>
-                  {marketValue > 0 ? `$${marketValue.toLocaleString()}` : "—"}
-                </Typography>
-              </View>
-              <View style={styles.priceDivider} />
-              <View style={styles.priceBlock}>
-                <Typography variant="label" color={COLORS.zinc500}>P&L</Typography>
-                <Typography variant="body" weight="700" color={marketValue > 0 ? gainColor : COLORS.zinc500}>
-                  {marketValue > 0 ? `${unrealizedGain >= 0 ? "+" : ""}$${Math.abs(unrealizedGain).toFixed(0)}` : "—"}
-                </Typography>
-              </View>
+            <View style={styles.priceBlock}>
+              <Text style={styles.priceLabel}>Market</Text>
+              <Text style={styles.priceValue} numberOfLines={1}>
+                {hasMarket ? formatMoneyShort(marketValue) : "—"}
+              </Text>
             </View>
+            <View style={[styles.priceBlock, { alignItems: "flex-end" }]}>
+              <Text style={styles.priceLabel}>P&amp;L</Text>
+              <Text style={[styles.priceValue, { color: hasMarket ? gainColor : COLORS.textMuted }]} numberOfLines={1}>
+                {hasMarket ? formatSignedMoney(unrealizedGain) : "—"}
+              </Text>
+            </View>
+          </View>
 
-            {/* Row 4 — status + days + pct */}
-            <View style={[styles.row, { marginTop: SPACING.sm, alignItems: "center" }]}>
-              <StatusDot status={status} />
-              <View style={{ flex: 1 }} />
-              {marketValue > 0 && (
-                <View
-                  style={[
-                    styles.pctPill,
-                    { backgroundColor: unrealizedGain >= 0 ? "rgba(16,185,129,0.12)" : "rgba(225,29,72,0.12)" },
-                  ]}
-                >
-                  <Typography variant="caption" weight="700" color={gainColor}>
-                    {unrealizedGainPct >= 0 ? "+" : ""}
-                    {unrealizedGainPct}%
-                  </Typography>
-                </View>
-              )}
-              <Typography variant="caption" weight="600" color={isAging ? COLORS.warning : COLORS.zinc400}>
-                {isAging ? "⚠ " : ""}
+          {/* Status, return, days held */}
+          <View style={[styles.row, { marginTop: 8 }]}>
+            <StatusDot status={status} />
+            <View style={{ flex: 1 }} />
+            {hasMarket && (
+              <Text style={[styles.caption, TYPE.tabular, { color: gainColor, marginRight: 12 }]}>
+                {formatPercent(unrealizedGainPct)}
+              </Text>
+            )}
+            <View
+              style={styles.daysWrap}
+              accessible
+              accessibilityLabel={`Held ${daysHeld} ${daysHeld === 1 ? "day" : "days"}${isAging ? ", aging" : ""}`}
+            >
+              {isAging && <Ionicons name="time-outline" size={ICON_SIZE.sm} color={COLORS.warning} />}
+              <Text style={[styles.caption, TYPE.tabular, { color: isAging ? COLORS.warning : COLORS.textMuted }]}>
                 {daysHeld}d
-              </Typography>
+              </Text>
             </View>
           </View>
         </View>
-      </Surface>
-    </TouchableOpacity>
+      </Tappable>
+    </FadeInView>
   );
 }
 
@@ -274,7 +233,6 @@ function InventoryScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [showSyncModal, setShowSyncModal] = useState(false);
-  const [cardToDelete, setCardToDelete] = useState<any>(null);
 
   const pendingTxs = useSyncStore((s) => s.pendingTransactions);
   const pendingExps = useSyncStore((s) => s.pendingExpenses);
@@ -352,7 +310,9 @@ function InventoryScreen() {
     if (!hasMore) {
       return (
         <View style={styles.footerContainer}>
-          <Typography variant="caption" color={COLORS.zinc500}>Showing all {totalFilteredCards} cards</Typography>
+          <Text style={[styles.caption, { color: COLORS.textMuted }]}>
+            Showing all {totalFilteredCards} {totalFilteredCards === 1 ? "card" : "cards"}
+          </Text>
         </View>
       );
     }
@@ -360,10 +320,10 @@ function InventoryScreen() {
     return (
       <View style={styles.footerContainer}>
         {isFetchingNextPage ? (
-          <ActivityIndicator color={COLORS.primary} size="small" style={{ marginVertical: 8 }} />
+          <ActivityIndicator color={COLORS.textSecondary} size="small" style={{ height: 48 }} />
         ) : (
           <Button
-            label={`Load More (${allItems.length} of ${totalFilteredCards})`}
+            label={`Load more (${allItems.length} of ${totalFilteredCards})`}
             variant="secondary"
             onPress={handleLoadMore}
           />
@@ -393,100 +353,93 @@ function InventoryScreen() {
   const totalGain = totalMarket - totalCost;
   const totalGainPct =
     totalCost > 0 ? Math.round((totalGain / totalCost) * 100) : 0;
-  const gainColor = totalGain >= 0 ? COLORS.success : COLORS.destructive;
+  const gainColor = totalGain >= 0 ? COLORS.success : COLORS.dangerText;
 
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
-      {/* ── HEADER ── */}
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Typography variant="h1" weight="800">Inventory</Typography>
-          <Typography variant="caption" color={COLORS.zinc400}>
-            {selectedStatus === "active" ? `${totalCards} active cards` : `${totalFilteredCards} sold/traded`}
-          </Typography>
-        </View>
+  const syncIcon: keyof typeof Ionicons.glyphMap =
+    failedCount > 0 ? "cloud-offline-outline" : pendingCount > 0 ? "sync-outline" : "cloud-done-outline";
+  const syncColor = failedCount > 0 ? COLORS.dangerText : pendingCount > 0 ? COLORS.warning : COLORS.textSecondary;
+  const syncLabel =
+    failedCount > 0
+      ? "Sync status: some records failed to sync"
+      : pendingCount > 0
+        ? "Sync status: records waiting to sync"
+        : "Sync status: everything is synced";
 
-        {/* ── SYNC INDICATOR TRIGGER ── */}
-        <TouchableOpacity
-          style={styles.syncIconBtn}
-          onPress={() => setShowSyncModal(true)}
-          activeOpacity={0.7}
-        >
-          {failedCount > 0 ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Ionicons name="cloud-offline" size={22} color={COLORS.destructive} />
-              <View style={[styles.badgeCount, { backgroundColor: COLORS.destructive }]}>
-                <Text style={styles.badgeText}>{failedCount}</Text>
-              </View>
-            </View>
-          ) : pendingCount > 0 ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Ionicons name="sync" size={22} color={COLORS.warning} />
-              <View style={[styles.badgeCount, { backgroundColor: COLORS.warning }]}>
-                <Text style={styles.badgeText}>{pendingCount}</Text>
-              </View>
-            </View>
-          ) : (
-            <Ionicons name="cloud-done-outline" size={22} color={COLORS.zinc500} />
-          )}
-        </TouchableOpacity>
-      </View>
+  const isInitialLoad = isLoading && allItems.length === 0;
 
-      {/* ── DEDICATED ACTION ROW ── */}
+  const listHeader = (
+    <View>
+      {/* ── ACTIONS ── */}
       <View style={styles.actionRow}>
         <Button
           label="Trade"
           onPress={() => router.push("/trade")}
-          variant="outline"
+          variant="secondary"
+          icon="swap-horizontal-outline"
           style={styles.actionButton}
         />
         <Button
-          label="Add Existing Card"
+          label="Add existing card"
           onPress={() => router.push("/buy/existing")}
+          icon="add"
           style={styles.actionButton}
         />
       </View>
 
       {/* ── ACTIVE / HISTORY SWITCHER ── */}
-      <View style={styles.tabBar}>
+      <View style={styles.segment} accessibilityRole="tablist">
         {[
           { key: "active", label: "Active" },
           { key: "sold", label: "History" },
         ].map((t) => {
           const isActive = selectedStatus === t.key;
           return (
-            <TouchableOpacity
+            <Tappable
               key={t.key}
-              style={[styles.tabButton, isActive && styles.tabButtonActive]}
+              style={[styles.segmentButton, isActive && styles.segmentButtonActive]}
               onPress={() => setSelectedStatus(t.key as any)}
+              pressScale={0.98}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isActive }}
             >
-              <Typography
-                variant="body"
-                weight={isActive ? "700" : "600"}
-                color={isActive ? COLORS.white : COLORS.zinc400}
-              >
+              <Text style={[styles.segmentText, { color: isActive ? COLORS.text : COLORS.textMuted }]}>
                 {t.label}
-              </Typography>
-            </TouchableOpacity>
+              </Text>
+            </Tappable>
           );
         })}
       </View>
 
       {/* ── SUMMARY STRIP ── */}
       {selectedStatus === "active" && (
-        <Surface variant="glass" padding="none" style={styles.summaryStrip}>
-          {[
-            { label: "COST BASIS", value: `$${totalCost.toLocaleString()}`, color: COLORS.zinc400 },
-            { label: "MARKET VALUE", value: totalMarket > 0 ? `$${totalMarket.toLocaleString()}` : "—", color: COLORS.white },
-            { label: "UNREALIZED", value: totalMarket > 0 ? `${totalGain >= 0 ? "+" : ""}$${Math.abs(totalGain).toFixed(0)}` : "—", color: gainColor },
-            { label: "GAIN %", value: totalMarket > 0 ? `${totalGainPct >= 0 ? "+" : ""}${totalGainPct}%` : "—", color: gainColor },
-          ].map((s, i, arr) => (
-            <View key={s.label} style={[styles.summaryCell, i < arr.length - 1 && styles.summaryCellBorder]}>
-              <Typography variant="label" color={COLORS.zinc500} style={{ marginBottom: SPACING.xs, fontSize: 9 }}>{s.label}</Typography>
-              <Typography variant="body" weight="700" color={s.color} style={{ fontSize: 13 }}>{s.value}</Typography>
-            </View>
-          ))}
-        </Surface>
+        <View style={styles.summaryStrip}>
+          <View style={styles.summaryCell}>
+            <Text style={styles.overline} numberOfLines={1}>Cost basis</Text>
+            <Text style={[styles.summaryValue, { color: COLORS.textSecondary }]} numberOfLines={1}>
+              {formatMoneyShort(totalCost)}
+            </Text>
+          </View>
+          <View style={[styles.summaryCell, styles.summaryCellDivider]}>
+            <Text style={styles.overline} numberOfLines={1}>Market</Text>
+            <Text style={styles.summaryValue} numberOfLines={1}>
+              {totalMarket > 0 ? formatMoneyShort(totalMarket) : "—"}
+            </Text>
+          </View>
+          <View style={[styles.summaryCell, styles.summaryCellDivider]}>
+            <Text style={styles.overline} numberOfLines={1}>Unrealized</Text>
+            <Text style={[styles.summaryValue, { color: totalMarket > 0 ? gainColor : COLORS.textMuted }]} numberOfLines={1}>
+              {totalMarket > 0 ? formatSignedMoney(totalGain) : "—"}
+            </Text>
+            {totalMarket > 0 && (
+              <Text
+                style={[styles.caption, TYPE.tabular, { color: gainColor, marginTop: 2 }]}
+                accessibilityLabel={`Gain ${formatPercent(totalGainPct)}`}
+              >
+                {formatPercent(totalGainPct)}
+              </Text>
+            )}
+          </View>
+        </View>
       )}
 
       {/* ── SPORT FILTERS ── */}
@@ -494,59 +447,92 @@ function InventoryScreen() {
         horizontal
         showsHorizontalScrollIndicator={false}
         style={{ flexGrow: 0 }}
-        contentContainerStyle={{
-          paddingHorizontal: 20,
-          gap: 8,
-          paddingVertical: 10,
-          alignItems: "center",
-        }}
+        contentContainerStyle={styles.chipRow}
       >
         {sportTabs.map((s) => {
           const isActive = selectedSport === s.key;
           return (
-            <TouchableOpacity
+            <Tappable
               key={s.key}
               style={[styles.filterChip, isActive && styles.filterChipActive]}
               onPress={() => setSelectedSport(s.key)}
-              activeOpacity={0.75}
+              pressScale={0.95}
+              accessibilityState={{ selected: isActive }}
+              accessibilityLabel={s.key === "All" ? "All sports" : s.key}
             >
               <Ionicons
                 name={s.iconName}
-                size={14}
-                color={isActive ? COLORS.white : COLORS.zinc400}
+                size={ICON_SIZE.sm}
+                color={isActive ? COLORS.white : COLORS.textSecondary}
               />
-              <Typography variant="body" weight={isActive ? "700" : "600"} color={isActive ? COLORS.white : COLORS.zinc400}>
+              <Text style={[styles.chipText, { color: isActive ? COLORS.white : COLORS.textSecondary }]}>
                 {s.key}
-              </Typography>
-            </TouchableOpacity>
+              </Text>
+            </Tappable>
           );
         })}
       </ScrollView>
+    </View>
+  );
 
-      {/* ── DIVIDER ── */}
-      <View style={{ height: 1, backgroundColor: COLORS.border, marginHorizontal: SPACING.lg, marginBottom: 4 }} />
+  const listEmpty = isInitialLoad ? (
+    <View style={{ paddingHorizontal: 20 }}>
+      {[0, 1, 2, 3].map((i) => (
+        <SkeletonRow key={i} />
+      ))}
+    </View>
+  ) : selectedSport !== "All" ? (
+    <EmptyState
+      icon="filter-outline"
+      title={selectedStatus === "active" ? `No ${selectedSport} cards` : `No ${selectedSport} sales yet`}
+      message="Try another sport or show everything."
+      action={<Button label="Show all sports" variant="secondary" onPress={() => setSelectedSport("All")} />}
+    />
+  ) : selectedStatus === "sold" ? (
+    <EmptyState
+      icon="receipt-outline"
+      title="No sales yet"
+      message="Cards you sell or trade away show up here."
+    />
+  ) : (
+    <EmptyState
+      icon="albums-outline"
+      title="No cards yet"
+      message="Cards you buy or add show up here."
+      action={<Button label="Add existing card" icon="add" onPress={() => router.push("/buy/existing")} />}
+    />
+  );
 
-      {/* ── LIST ── */}
-      {isLoading && allItems.length === 0 ? (
-        <RSLLoader size={36} />
-      ) : (
-        <FlatList
-          data={allItems}
-          keyExtractor={(item: any) => item.id}
-          renderItem={({ item }: any) => <InventoryCard item={item} onDelete={(target) => setCardToDelete(target)} />}
-          contentContainerStyle={{ paddingTop: SPACING.sm, paddingBottom: 32 }}
-          showsVerticalScrollIndicator={false}
-          onRefresh={handleRefresh}
-          refreshing={isRefetching}
-          ListFooterComponent={renderFooter}
-          ListEmptyComponent={
-            <View style={{ alignItems: "center", paddingTop: 60 }}>
-              <Typography variant="body" color={COLORS.zinc500}>No cards yet</Typography>
-              <Typography variant="caption" color={COLORS.zinc600} style={{ marginTop: 6 }}>Cards added via buy flow appear here</Typography>
-            </View>
-          }
-        />
-      )}
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
+      <ScreenHeader
+        size="large"
+        title="Inventory"
+        subtitle={selectedStatus === "active" ? `${totalCards} active ${totalCards === 1 ? "card" : "cards"}` : `${totalFilteredCards} sold or traded`}
+        trailing={
+          <IconButton
+            icon={syncIcon}
+            label={syncLabel}
+            color={syncColor}
+            variant="filled"
+            badge={failedCount > 0 ? failedCount : pendingCount}
+            onPress={() => setShowSyncModal(true)}
+          />
+        }
+      />
+
+      <FlatList
+        data={isInitialLoad ? [] : allItems}
+        keyExtractor={(item: any) => item.id}
+        renderItem={({ item, index }: any) => <InventoryCard item={item} index={index} />}
+        ListHeaderComponent={listHeader}
+        contentContainerStyle={{ paddingBottom: LIST_BOTTOM_PADDING }}
+        showsVerticalScrollIndicator={false}
+        onRefresh={handleRefresh}
+        refreshing={isRefetching}
+        ListFooterComponent={renderFooter}
+        ListEmptyComponent={listEmpty}
+      />
 
       {/* ── SYNC MODAL ── */}
       <Modal
@@ -557,61 +543,57 @@ function InventoryScreen() {
       >
         <View style={styles.modalOverlay}>
           <SafeAreaView style={styles.modalContainer}>
-            {/* Modal Header */}
-            <View style={styles.modalHeader}>
-              <TouchableOpacity onPress={() => setShowSyncModal(false)} style={styles.modalCloseBtn}>
-                <Typography variant="body" color={COLORS.zinc400}>Close</Typography>
-              </TouchableOpacity>
-              <Typography variant="h3" weight="800" color={COLORS.white}>Sync Status</Typography>
-              <View style={{ width: 50 }} />
-            </View>
+            <ScreenHeader
+              title="Sync status"
+              leading="close"
+              onLeadingPress={() => setShowSyncModal(false)}
+            />
 
             <ScrollView contentContainerStyle={styles.modalContent} showsVerticalScrollIndicator={false}>
-              {/* Sync Dashboard Status Card */}
-              <Surface variant="glass" padding="md" style={styles.statusCard}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: SPACING.md }}>
+              {/* Status card */}
+              <Surface variant="default" padding="md" style={styles.statusCard}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
                   {isSyncing ? (
-                    <ActivityIndicator size="small" color={COLORS.primaryLight} />
+                    <ActivityIndicator size="small" color={COLORS.primaryText} />
                   ) : failedCount > 0 ? (
-                    <Ionicons name="alert-circle" size={24} color={COLORS.destructive} />
+                    <Ionicons name="alert-circle-outline" size={ICON_SIZE.lg} color={COLORS.dangerText} />
                   ) : pendingCount > 0 ? (
-                    <Ionicons name="sync" size={24} color={COLORS.warning} />
+                    <Ionicons name="sync-outline" size={ICON_SIZE.lg} color={COLORS.warning} />
                   ) : (
-                    <Ionicons name="cloud-done" size={24} color={COLORS.success} />
+                    <Ionicons name="cloud-done-outline" size={ICON_SIZE.lg} color={COLORS.success} />
                   )}
-                  <Typography variant="body" weight="700" color={COLORS.white}>
-                    {isSyncing 
-                      ? "Syncing records..." 
-                      : failedCount > 0 
-                        ? `${failedCount} Sync Error(s) Found` 
-                        : pendingCount > 0 
-                          ? `${pendingCount} Record(s) Pending Sync` 
-                          : "All Records Synchronized"}
-                  </Typography>
+                  <Text style={[styles.rowTitle, { flex: 1 }]}>
+                    {isSyncing
+                      ? "Syncing your records…"
+                      : failedCount > 0
+                        ? `${failedCount} ${failedCount === 1 ? "record" : "records"} couldn't sync`
+                        : pendingCount > 0
+                          ? `${pendingCount} ${pendingCount === 1 ? "record" : "records"} waiting to sync`
+                          : "Everything is synced"}
+                  </Text>
                 </View>
 
-                {/* Control Action Buttons */}
-                {!isSyncing && (
-                  <View style={{ flexDirection: "row", gap: 10, marginTop: SPACING.sm }}>
+                {!isSyncing && (pendingCount > 0 || failedCount > 0) && (
+                  <View style={{ flexDirection: "row", gap: 12, marginTop: 16 }}>
                     {pendingCount > 0 && (
-                      <Button 
-                        label="Sync Now" 
-                        onPress={() => syncNow(queryClient)} 
-                        style={{ flex: 1 }} 
+                      <Button
+                        label="Sync now"
+                        onPress={() => syncNow(queryClient)}
+                        style={{ flex: 1 }}
                       />
                     )}
                     {failedCount > 0 && (
                       <>
-                        <Button 
-                          label="Retry" 
-                          onPress={() => retryFailed(queryClient)} 
-                          style={{ flex: 1 }} 
+                        <Button
+                          label="Retry"
+                          onPress={() => retryFailed(queryClient)}
+                          style={{ flex: 1 }}
                         />
-                        <Button 
-                          label="Clear" 
-                          variant="outline" 
-                          onPress={clearFailed} 
-                          style={{ flex: 1 }} 
+                        <Button
+                          label="Clear"
+                          variant="secondary"
+                          onPress={clearFailed}
+                          style={{ flex: 1 }}
                         />
                       </>
                     )}
@@ -619,104 +601,97 @@ function InventoryScreen() {
                 )}
               </Surface>
 
-              {/* 1. Pending Sync Items */}
+              {/* Pending transactions */}
               {pendingTxs.filter(t => t.status === "pending").length > 0 && (
-                <View style={{ marginTop: SPACING.lg }}>
-                  <Typography variant="label" color={COLORS.zinc500} style={{ marginBottom: SPACING.sm }}>
-                    PENDING TRANSACTIONS
-                  </Typography>
+                <View>
+                  <SectionLabel>Pending transactions</SectionLabel>
                   {pendingTxs.filter(t => t.status === "pending").map((t) => (
-                    <Surface key={t.localId} variant="elevated" padding="md" style={styles.syncItemRow}>
+                    <Surface key={t.localId} padding="md" style={styles.syncItemRow}>
                       <View style={{ flex: 1 }}>
-                        <Typography variant="body" weight="700" color={COLORS.white}>
-                          {t.type.toUpperCase()}: {t.payload.playerName || "Card"}
-                        </Typography>
-                        <Typography variant="caption" color={COLORS.zinc500}>
-                          Saved offline: {new Date(t.createdAt).toLocaleTimeString()}
-                        </Typography>
+                        <Text style={styles.rowTitle}>
+                          {t.type.charAt(0).toUpperCase() + t.type.slice(1)}: {t.payload.playerName || "Card"}
+                        </Text>
+                        <Text style={[styles.caption, { color: COLORS.textMuted, marginTop: 2 }]}>
+                          Saved offline at {new Date(t.createdAt).toLocaleTimeString()}
+                        </Text>
                       </View>
-                      <View style={styles.pendingBadge}>
-                        <Typography variant="caption" weight="800" color={COLORS.warning}>PENDING</Typography>
+                      <View style={[styles.statusBadge, styles.statusBadgeWarning]}>
+                        <Text style={[styles.statusBadgeText, { color: COLORS.warning }]}>PENDING</Text>
                       </View>
                     </Surface>
                   ))}
                 </View>
               )}
 
+              {/* Pending expenses */}
               {pendingExps.filter(e => e.status === "pending").length > 0 && (
-                <View style={{ marginTop: SPACING.lg }}>
-                  <Typography variant="label" color={COLORS.zinc500} style={{ marginBottom: SPACING.sm }}>
-                    PENDING EXPENSES
-                  </Typography>
+                <View>
+                  <SectionLabel>Pending expenses</SectionLabel>
                   {pendingExps.filter(e => e.status === "pending").map((e) => (
-                    <Surface key={e.localId} variant="elevated" padding="md" style={styles.syncItemRow}>
+                    <Surface key={e.localId} padding="md" style={styles.syncItemRow}>
                       <View style={{ flex: 1 }}>
-                        <Typography variant="body" weight="700" color={COLORS.white}>
-                          Expense: {e.payload.category} - ${e.payload.amount}
-                        </Typography>
-                        <Typography variant="caption" color={COLORS.zinc500}>
-                          Saved offline: {new Date(e.createdAt).toLocaleTimeString()}
-                        </Typography>
+                        <Text style={styles.rowTitle}>
+                          Expense: {e.payload.category} · {formatMoney(e.payload.amount)}
+                        </Text>
+                        <Text style={[styles.caption, { color: COLORS.textMuted, marginTop: 2 }]}>
+                          Saved offline at {new Date(e.createdAt).toLocaleTimeString()}
+                        </Text>
                       </View>
-                      <View style={styles.pendingBadge}>
-                        <Typography variant="caption" weight="800" color={COLORS.warning}>PENDING</Typography>
+                      <View style={[styles.statusBadge, styles.statusBadgeWarning]}>
+                        <Text style={[styles.statusBadgeText, { color: COLORS.warning }]}>PENDING</Text>
                       </View>
                     </Surface>
                   ))}
                 </View>
               )}
 
-              {/* 2. Failed Sync Items */}
+              {/* Failed entries */}
               {(pendingTxs.some(t => t.status === "failed") || pendingExps.some(e => e.status === "failed")) && (
-                <View style={{ marginTop: SPACING.lg }}>
-                  <Typography variant="label" color={COLORS.destructive} style={{ marginBottom: SPACING.sm }}>
-                    FAILED SYNC ENTRIES
-                  </Typography>
+                <View>
+                  <SectionLabel style={{ color: COLORS.dangerText }}>Couldn't sync</SectionLabel>
                   {pendingTxs.filter(t => t.status === "failed").map((t) => (
-                    <Surface key={t.localId} variant="elevated" padding="md" style={[styles.syncItemRow, { borderColor: "rgba(224, 0, 28, 0.3)", borderWidth: 1 }]}>
+                    <Surface key={t.localId} padding="md" style={styles.syncItemRow}>
                       <View style={{ flex: 1 }}>
-                        <Typography variant="body" weight="700" color={COLORS.white}>
-                          {t.type.toUpperCase()}: {t.payload.playerName || "Card"}
-                        </Typography>
-                        <Typography variant="caption" color={COLORS.destructive} style={{ marginTop: 4 }}>
-                          Error: {t.error}
-                        </Typography>
+                        <Text style={styles.rowTitle}>
+                          {t.type.charAt(0).toUpperCase() + t.type.slice(1)}: {t.payload.playerName || "Card"}
+                        </Text>
+                        <Text style={[styles.caption, { color: COLORS.dangerText, marginTop: 4 }]}>
+                          {t.error}
+                        </Text>
                       </View>
                     </Surface>
                   ))}
                   {pendingExps.filter(e => e.status === "failed").map((e) => (
-                    <Surface key={e.localId} variant="elevated" padding="md" style={[styles.syncItemRow, { borderColor: "rgba(224, 0, 28, 0.3)", borderWidth: 1 }]}>
+                    <Surface key={e.localId} padding="md" style={styles.syncItemRow}>
                       <View style={{ flex: 1 }}>
-                        <Typography variant="body" weight="700" color={COLORS.white}>
-                          Expense: {e.payload.category} - ${e.payload.amount}
-                        </Typography>
-                        <Typography variant="caption" color={COLORS.destructive} style={{ marginTop: 4 }}>
-                          Error: {e.error}
-                        </Typography>
+                        <Text style={styles.rowTitle}>
+                          Expense: {e.payload.category} · {formatMoney(e.payload.amount)}
+                        </Text>
+                        <Text style={[styles.caption, { color: COLORS.dangerText, marginTop: 4 }]}>
+                          {e.error}
+                        </Text>
                       </View>
                     </Surface>
                   ))}
                 </View>
               )}
 
-              {/* 3. Sync History Log */}
+              {/* Sync history */}
               {syncedItems.length > 0 && (
-                <View style={{ marginTop: SPACING.xl }}>
-                  <Typography variant="label" color={COLORS.zinc500} style={{ marginBottom: SPACING.sm }}>
-                    SYNCHRONIZATION HISTORY
-                  </Typography>
+                <View>
+                  <SectionLabel>Recently synced</SectionLabel>
                   {syncedItems.map((item) => (
-                    <Surface key={item.localId} variant="glass" padding="md" style={styles.syncItemRow}>
+                    <Surface key={item.localId} padding="md" style={styles.syncItemRow}>
                       <View style={{ flex: 1 }}>
-                        <Typography variant="body" weight="600" color={COLORS.white}>
+                        <Text style={[styles.rowTitle, { fontWeight: "500" }]}>
                           {item.description}
-                        </Typography>
-                        <Typography variant="caption" color={COLORS.zinc600}>
-                          Synced: {new Date(item.timestamp).toLocaleString()}
-                        </Typography>
+                        </Text>
+                        <Text style={[styles.caption, { color: COLORS.textMuted, marginTop: 2 }]}>
+                          Synced {new Date(item.timestamp).toLocaleString()}
+                        </Text>
                       </View>
-                      <View style={styles.successBadge}>
-                        <Typography variant="caption" weight="800" color={COLORS.success}>SYNCED</Typography>
+                      <View style={[styles.statusBadge, styles.statusBadgeSuccess]}>
+                        <Text style={[styles.statusBadgeText, { color: COLORS.success }]}>SYNCED</Text>
                       </View>
                     </Surface>
                   ))}
@@ -724,220 +699,192 @@ function InventoryScreen() {
               )}
 
               {pendingCount === 0 && failedCount === 0 && syncedItems.length === 0 && (
-                <View style={{ alignItems: "center", paddingTop: 80 }}>
-                  <Ionicons name="cloud-done-outline" size={48} color={COLORS.zinc600} />
-                  <Typography variant="body" color={COLORS.zinc500} style={{ marginTop: 12 }}>
-                    No sync records found
-                  </Typography>
-                </View>
+                <EmptyState
+                  icon="cloud-done-outline"
+                  title="Nothing to sync"
+                  message="Sales and expenses you record offline will show up here until they sync."
+                />
               )}
             </ScrollView>
           </SafeAreaView>
         </View>
       </Modal>
-
-      <CustomAlertModal
-        visible={!!cardToDelete}
-        title="Delete Card"
-        message={`Are you sure you want to delete "${cardToDelete?.player_name || "this card"}" from your inventory? Comps and player info will remain saved.`}
-        confirmText="Delete Card"
-        cancelText="Cancel"
-        iconName="trash-outline"
-        variant="danger"
-        onConfirm={async () => {
-          if (!cardToDelete) return;
-          try {
-            await inventoryService.deleteItem(cardToDelete.id);
-            queryClient.invalidateQueries();
-          } catch (err: any) {
-            console.error(err);
-          } finally {
-            setCardToDelete(null);
-          }
-        }}
-        onCancel={() => setCardToDelete(null)}
-      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.sm,
-    paddingBottom: SPACING.md,
-  },
+  caption: { ...TYPE.caption },
+  overline: { ...TYPE.overline, color: COLORS.textMuted },
+
   actionRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: SPACING.md,
+    gap: 12,
     paddingHorizontal: 20,
-    marginBottom: SPACING.md,
+    marginBottom: 12,
   },
   actionButton: {
     flex: 1,
   },
-  tabBar: {
+
+  segment: {
     flexDirection: "row",
-    backgroundColor: COLORS.zinc900,
+    height: 44,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
     padding: 4,
     marginHorizontal: 20,
-    marginBottom: SPACING.sm,
+    marginBottom: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  tabButton: {
+  segmentButton: {
     flex: 1,
-    paddingVertical: 8,
     alignItems: "center",
+    justifyContent: "center",
     borderRadius: RADIUS.sm,
   },
-  tabButtonActive: {
-    backgroundColor: COLORS.zinc800,
+  segmentButtonActive: {
+    backgroundColor: COLORS.surfaceRaised,
   },
+  segmentText: { ...TYPE.subhead, fontWeight: "600" },
+
   summaryStrip: {
     flexDirection: "row",
-    marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.sm,
+    marginHorizontal: 20,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 12,
   },
   summaryCell: {
     flex: 1,
-    paddingVertical: SPACING.md,
+    paddingHorizontal: 10,
+  },
+  summaryCellDivider: { borderLeftWidth: 1, borderLeftColor: COLORS.border },
+  summaryValue: {
+    ...TYPE.headline,
+    ...TYPE.tabular,
+    fontWeight: "700",
+    color: COLORS.text,
+    marginTop: 4,
+  },
+
+  chipRow: {
+    paddingHorizontal: 20,
+    gap: 8,
+    paddingTop: 12,
+    paddingBottom: 12,
     alignItems: "center",
   },
-  summaryCellBorder: { borderRightWidth: 1, borderRightColor: COLORS.border },
-
   filterChip: {
     flexDirection: "row",
     alignItems: "center",
-    height: 40,
+    height: 36,
     gap: 6,
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: 14,
     borderRadius: RADIUS.full,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
   filterChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  chipText: { ...TYPE.subhead, fontWeight: "600" },
+
   card: {
-    marginBottom: SPACING.sm,
-    marginHorizontal: SPACING.lg,
-  },
-  thumb: {
-    width: 56,
-    height: 76,
-    backgroundColor: COLORS.zinc800,
-    borderRadius: RADIUS.sm,
-    alignItems: "center",
-    justifyContent: "center",
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginHorizontal: 20,
+    marginBottom: 8,
+    padding: 12,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    overflow: "hidden",
   },
   qtyBadge: {
     position: "absolute",
-    bottom: -6,
+    bottom: -4,
     right: -6,
-    backgroundColor: COLORS.primaryLight,
-    borderRadius: RADIUS.sm,
+    minWidth: 24,
+    height: 20,
     paddingHorizontal: 5,
-    paddingVertical: 1,
+    borderRadius: RADIUS.xs,
+    backgroundColor: COLORS.primary,
+    borderWidth: 2,
+    borderColor: COLORS.surface,
+    alignItems: "center",
+    justifyContent: "center",
   },
+  qtyBadgeText: { ...TYPE.caption, ...TYPE.tabular, lineHeight: 14, fontWeight: "700", color: COLORS.white },
   row: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    gap: 8,
   },
-  gradeChip: { borderRadius: RADIUS.sm, paddingHorizontal: 6, paddingVertical: 2 },
-  priceBlock: { flex: 1, alignItems: "center" },
-  priceDivider: { width: 1, height: 28, backgroundColor: COLORS.border },
-  pctPill: {
-    borderRadius: RADIUS.sm,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    marginRight: 8,
+  playerName: { ...TYPE.headline, color: COLORS.text, flex: 1 },
+  setLine: { ...TYPE.footnote, color: COLORS.textMuted, marginTop: 2 },
+  priceBlock: { flex: 1 },
+  priceLabel: { ...TYPE.caption, color: COLORS.textMuted },
+  priceValue: {
+    ...TYPE.callout,
+    ...TYPE.tabular,
+    fontWeight: "600",
+    color: COLORS.text,
+    marginTop: 1,
   },
+  statusWrap: { flexDirection: "row", alignItems: "center", gap: 6 },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  daysWrap: { flexDirection: "row", alignItems: "center", gap: 4 },
+
   footerContainer: {
-    paddingVertical: SPACING.xl,
+    paddingTop: 16,
+    paddingBottom: 8,
     alignItems: "center",
     justifyContent: "center",
   },
-  syncIconBtn: {
-    padding: 8,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.zinc900,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  badgeCount: {
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 4,
-  },
-  badgeText: {
-    color: "#fff",
-    fontSize: 9,
-    fontWeight: "900",
-  },
+
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.85)",
+    backgroundColor: COLORS.background,
   },
   modalContainer: {
     flex: 1,
   },
-  modalHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  modalCloseBtn: {
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-  },
   modalContent: {
-    padding: SPACING.lg,
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 48,
   },
   statusCard: {
-    marginBottom: SPACING.lg,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
   },
+  rowTitle: { ...TYPE.callout, fontWeight: "600", color: COLORS.text },
   syncItemRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: SPACING.sm,
+    gap: 12,
+    marginBottom: 8,
     borderRadius: RADIUS.md,
   },
-  pendingBadge: {
-    backgroundColor: "rgba(245, 158, 11, 0.15)",
+  statusBadge: {
     paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: RADIUS.sm,
+    paddingVertical: 3,
+    borderRadius: RADIUS.xs,
     borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.3)",
   },
-  successBadge: {
-    backgroundColor: "rgba(16, 185, 129, 0.15)",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: RADIUS.sm,
-    borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.3)",
+  statusBadgeWarning: {
+    backgroundColor: COLORS.surfaceRaised,
+    borderColor: COLORS.border,
   },
+  statusBadgeSuccess: {
+    backgroundColor: COLORS.surfaceRaised,
+    borderColor: COLORS.border,
+  },
+  statusBadgeText: { ...TYPE.caption, fontWeight: "700", letterSpacing: 0.4 },
 });
 
 // Export without error boundary for now

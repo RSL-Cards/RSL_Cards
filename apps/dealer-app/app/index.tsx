@@ -3,6 +3,7 @@ import { View } from "react-native";
 import RSLLoader from "../src/components/RSLLoader";
 import { useAuthStore } from "../src/stores/authStore";
 
+import { COLORS } from "../src/constants/theme";
 export default function Index() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isHydrated = useAuthStore((s) => s.isHydrated);
@@ -12,7 +13,7 @@ export default function Index() {
       <View
         style={{
           flex: 1,
-          backgroundColor: "#000000",
+          backgroundColor: COLORS.background,
           alignItems: "center",
           justifyContent: "center",
         }}

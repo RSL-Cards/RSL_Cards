@@ -1,0 +1,34 @@
+RSL Cards is the ultimate AI-powered inventory, cataloging, and sales platform designed specifically for sports card dealers, collectors, and hobbyists.
+
+WHETHER YOU’RE AT A CARD SHOW, IN YOUR STORE, OR MANAGING YOUR PORTFOLIO AT HOME, RSL CARDS IS YOUR ALL-IN-ONE CARD DEALER OS.
+
+AI-POWERED CARD SCANNING & RECOGNITION
+- Instantly identify raw and slabbed cards (PSA, BGS, SGC, CGC, and more) using advanced AI vision technology.
+- Automatic slab barcode scanner for instant serial number and grading verification.
+- Instant player, set, year, card number, and parallel detection.
+
+REAL-TIME INVENTORY MANAGEMENT
+- Organize your entire card collection with detailed cost basis, current market values, purchase dates, and custom location tags.
+- Filter and search by sport, grading company, card condition, grade, player name, or rookie status.
+- Support for bulk photo uploads and inventory importing.
+
+MARKET COMPS & PRICING INTELLIGENCE
+- Live market sold comps powered by recent marketplace sales data.
+- Track historical price trends and portfolio daily valuation changes.
+- Make smart, data-driven buying, selling, and trading decisions in seconds.
+
+MULTI-CHANNEL MARKETPLACE SYNC
+- Seamlessly create and post listings directly to eBay and other major card marketplaces.
+- Automated inventory status updates when items sell across platforms to prevent double-selling.
+
+BUY, SELL & TRADE LEDGER
+- Fast POS deal management optimized for card shows and store counters.
+- Track buyer and seller histories, customer notes, and payment methods.
+- Calculate accurate profit/loss per transaction and automatically update inventory stock.
+
+ANALYTICS & FINANCIAL REPORTS
+- Real-time financial dashboards displaying total revenue, profit margins, cost basis, and ROI.
+- Expense tracking for card show table fees, shipping, grading submission fees, and supplies.
+- Export detailed accounting and tax reports in PDF/CSV format.
+
+Built by card collectors for card dealers. Take your sports card business to the next level with RSL Cards today!

@@ -1,16 +1,6 @@
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useState, useRef, useEffect } from "react";
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  TextInput,
-  StyleSheet,
-  Dimensions,
-  ActivityIndicator,
-  FlatList,
-  Linking,
-} from "react-native";
+import { View, Text, StyleSheet, Dimensions, Linking } from "react-native";
 import { useRouter } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImageManipulator from "expo-image-manipulator";
@@ -26,10 +16,11 @@ import RSLLoader from "../../src/components/RSLLoader";
 import { AiConsentModal } from "../../src/components/AiConsentModal";
 import { hasAiConsent } from "../../src/lib/aiConsent";
 
+import { Button } from "../../src/components/ui/Button";
+import { Tappable } from "../../src/components/ui/Tappable";
+import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../../src/constants/theme";
+import { BuyStepHeader } from "./_layout";
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
-
-
-const STEP_PCT = "20%";
 
 export default function BuyScanScreen() {
   const router = useRouter();
@@ -128,58 +119,51 @@ export default function BuyScanScreen() {
     router.push("/buy/comps");
   };
 
+  const isBusy = isScanning || isScanningBarcode;
+
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.closeBtn}>
-          <Text style={styles.closeBtnText}>✕</Text>
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>BUY — Step 1 of 5</Text>
-        <View style={{ width: 40 }} />
-      </View>
-      {/* Progress */}
-      <View style={styles.progressBar}>
-        <View style={[styles.progressFill, { width: STEP_PCT }]} />
-      </View>
+      <BuyStepHeader title="Scan card" step={1} leading="close" onLeadingPress={() => router.back()} />
 
       <ActiveLogIndicator />
 
-      {/* Camera Scan — always shown directly, no tabs */}
+      {/* Camera scan, shown directly (no tabs) */}
       <View style={styles.scanContent}>
         {!permission?.granted ? (
           <View style={styles.permissionContainer}>
             <View style={styles.permissionIconCircle}>
-              <Ionicons name="camera-outline" size={40} color="#0057FF" />
+              <Ionicons name="camera-outline" size={ICON_SIZE.xl} color={COLORS.primaryText} />
             </View>
-            <Text style={styles.permissionTitle}>Camera Access</Text>
+            <Text style={styles.permissionTitle} accessibilityRole="header">
+              Allow camera access
+            </Text>
             <Text style={styles.permissionText}>
-              Camera access is needed to scan sports cards, barcodes, and slabs for real-time market valuation.
+              The camera reads cards, slabs and barcodes so you can see what they sell for.
             </Text>
             {permission && !permission.granted && !permission.canAskAgain ? (
-              <TouchableOpacity
-                style={styles.primaryBtn}
+              <Button
+                label="Open Settings"
+                variant="buy"
+                icon="settings-outline"
                 onPress={() => Linking.openSettings()}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.primaryBtnText}>Open Settings</Text>
-              </TouchableOpacity>
+                style={styles.fullWidth}
+              />
             ) : (
-              <TouchableOpacity
-                style={styles.primaryBtn}
+              <Button
+                label="Continue"
+                variant="buy"
                 onPress={requestPermission}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.primaryBtnText}>Continue</Text>
-              </TouchableOpacity>
+                style={styles.fullWidth}
+              />
             )}
-            <TouchableOpacity
+            <Tappable
               style={styles.simulateBtn}
               onPress={handleSimulateScan}
-              activeOpacity={0.7}
+              pressScale={0.97}
+              accessibilityLabel="Continue with sample card"
             >
-              <Text style={styles.simulateText}>Continue with Sample Card</Text>
-            </TouchableOpacity>
+              <Text style={styles.simulateText}>Continue with sample card</Text>
+            </Tappable>
           </View>
         ) : (
           <>
@@ -192,92 +176,44 @@ export default function BuyScanScreen() {
                 mode="picture"
               />
 
-              {/* Dark mask — top */}
+              {/* Dark mask around the card frame */}
               <View style={styles.maskTop} />
-              {/* Dark mask — bottom */}
               <View style={styles.maskBottom} />
-              {/* Dark mask — left */}
               <View style={styles.maskLeft} />
-              {/* Dark mask — right */}
               <View style={styles.maskRight} />
 
               {/* Card frame */}
               <View style={styles.cardFrame} pointerEvents="none">
-                {/* Corner accents */}
-                <View
-                  style={[
-                    styles.frameCorner,
-                    {
-                      top: -2,
-                      left: -2,
-                      borderTopWidth: 3,
-                      borderLeftWidth: 3,
-                    },
-                  ]}
-                />
-                <View
-                  style={[
-                    styles.frameCorner,
-                    {
-                      top: -2,
-                      right: -2,
-                      borderTopWidth: 3,
-                      borderRightWidth: 3,
-                    },
-                  ]}
-                />
-                <View
-                  style={[
-                    styles.frameCorner,
-                    {
-                      bottom: -2,
-                      left: -2,
-                      borderBottomWidth: 3,
-                      borderLeftWidth: 3,
-                    },
-                  ]}
-                />
-                <View
-                  style={[
-                    styles.frameCorner,
-                    {
-                      bottom: -2,
-                      right: -2,
-                      borderBottomWidth: 3,
-                      borderRightWidth: 3,
-                    },
-                  ]}
-                />
+                <View style={[styles.frameCorner, { top: -2, left: -2, borderTopWidth: 3, borderLeftWidth: 3 }]} />
+                <View style={[styles.frameCorner, { top: -2, right: -2, borderTopWidth: 3, borderRightWidth: 3 }]} />
+                <View style={[styles.frameCorner, { bottom: -2, left: -2, borderBottomWidth: 3, borderLeftWidth: 3 }]} />
+                <View style={[styles.frameCorner, { bottom: -2, right: -2, borderBottomWidth: 3, borderRightWidth: 3 }]} />
               </View>
 
               {/* Hint label */}
-              <View style={styles.hintBadge}>
-                <Text style={styles.hintText}>
-                  Align card within the frame
-                </Text>
+              <View style={styles.hintBadge} pointerEvents="none">
+                <Ionicons name="scan-outline" size={ICON_SIZE.sm} color={COLORS.text} />
+                <Text style={styles.hintText}>Fit the card inside the frame</Text>
               </View>
 
               {(isScanning || isScanningBarcode || isBatchScanning) && (
-                <View style={styles.scanningOverlay}>
+                <View style={styles.scanningOverlay} accessibilityLiveRegion="polite">
                   <RSLLoader size={32} />
-                  <Text style={styles.scanningText}>Identifying card{scanMode === "multi" ? "s" : ""}...</Text>
+                  <Text style={styles.scanningText}>
+                    Identifying card{scanMode === "multi" ? "s" : ""}…
+                  </Text>
                 </View>
               )}
             </View>
 
-            <TouchableOpacity
-              style={[
-                styles.primaryBtn,
-                (isScanning || isScanningBarcode) && styles.disabledBtn,
-              ]}
+            <Button
+              label="Capture card"
+              variant="buy"
+              icon="camera-outline"
               onPress={handleCapture}
-              activeOpacity={0.85}
-              disabled={isScanning || isScanningBarcode}
-            >
-              <Text style={styles.primaryBtnText}>
-                {isScanning ? "Scanning..." : "Capture Card"}
-              </Text>
-            </TouchableOpacity>
+              loading={isBusy}
+              style={styles.fullWidth}
+            />
           </>
         )}
       </View>
@@ -299,165 +235,91 @@ export default function BuyScanScreen() {
   );
 }
 
+const SCRIM = "rgba(0,0,0,0.55)";
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#000000" },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-  },
-  closeBtn: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  closeBtnText: { color: "#888888", fontSize: 20 },
-  headerTitle: { color: "white", fontSize: 16, fontWeight: "700" },
-  progressBar: { height: 3, backgroundColor: "#1A1A1A" },
-  progressFill: { height: 3, backgroundColor: "#0057FF" },
-  tabBar: {
-    flexDirection: "row",
-    borderBottomWidth: 1,
-    borderBottomColor: "#2A2A2A",
-  },
-  tab: {
-    flex: 1,
-    paddingVertical: 14,
-    alignItems: "center",
-    borderBottomWidth: 2,
-    borderBottomColor: "transparent",
-  },
-  tabActive: { borderBottomColor: "#0057FF" },
-  tabText: { color: "#555555", fontSize: 14, fontWeight: "600" },
-  tabTextActive: { color: "white", fontWeight: "700" },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  fullWidth: { alignSelf: "stretch" },
   scanContent: {
     flex: 1,
     paddingHorizontal: 20,
-    paddingTop: 24,
+    paddingTop: 16,
     alignItems: "center",
   },
   cameraWrapper: {
     width: SCREEN_WIDTH - 40,
     height: (SCREEN_WIDTH - 40) * (3.5 / 2.5),
     alignSelf: "center",
-    marginBottom: 24,
+    marginBottom: 16,
     position: "relative",
     overflow: "hidden",
-    backgroundColor: "#000",
-    borderRadius: 4,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
   },
-  maskTop: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: "8%",
-    backgroundColor: "rgba(0,0,0,0.55)",
-  },
-  maskBottom: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: "8%",
-    backgroundColor: "rgba(0,0,0,0.55)",
-  },
-  maskLeft: {
-    position: "absolute",
-    top: "8%",
-    bottom: "8%",
-    left: 0,
-    width: "5%",
-    backgroundColor: "rgba(0,0,0,0.55)",
-  },
-  maskRight: {
-    position: "absolute",
-    top: "8%",
-    bottom: "8%",
-    right: 0,
-    width: "5%",
-    backgroundColor: "rgba(0,0,0,0.55)",
-  },
+  maskTop: { position: "absolute", top: 0, left: 0, right: 0, height: "8%", backgroundColor: SCRIM },
+  maskBottom: { position: "absolute", bottom: 0, left: 0, right: 0, height: "8%", backgroundColor: SCRIM },
+  maskLeft: { position: "absolute", top: "8%", bottom: "8%", left: 0, width: "5%", backgroundColor: SCRIM },
+  maskRight: { position: "absolute", top: "8%", bottom: "8%", right: 0, width: "5%", backgroundColor: SCRIM },
   cardFrame: {
     position: "absolute",
     top: "8%",
     left: "5%",
     right: "5%",
     bottom: "8%",
-    borderRadius: 6,
+    borderRadius: RADIUS.xs,
     borderWidth: 1,
-    borderColor: "rgba(0,87,255,0.5)",
+    borderColor: "rgba(255,255,255,0.25)",
   },
   frameCorner: {
     position: "absolute",
     width: 28,
     height: 28,
-    borderColor: "#0057FF",
+    borderColor: COLORS.primaryText,
     borderRadius: 3,
   },
   hintBadge: {
     position: "absolute",
     bottom: "10%",
     alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     backgroundColor: "rgba(0,0,0,0.6)",
-    borderRadius: 20,
-    paddingHorizontal: 14,
+    borderRadius: RADIUS.full,
+    paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  hintText: {
-    color: "rgba(255,255,255,0.7)",
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  cameraArea: {
-    width: "100%",
-    aspectRatio: 2,
-    backgroundColor: "#0D0D0D",
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    position: "relative",
-    marginBottom: 24,
-  },
-  corner: {
-    position: "absolute",
-    width: 20,
-    height: 20,
-    borderColor: "white",
-  },
+  hintText: { ...TYPE.caption, color: COLORS.text },
   permissionContainer: {
     flex: 1,
+    alignSelf: "stretch",
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 32,
+    paddingHorizontal: 12,
   },
   permissionIconCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: "rgba(0, 87, 255, 0.12)",
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 20,
-    borderWidth: 1,
-    borderColor: "rgba(0, 87, 255, 0.25)",
   },
   permissionTitle: {
-    color: "#FFFFFF",
-    fontSize: 20,
-    fontWeight: "700",
-    marginBottom: 10,
+    ...TYPE.title2,
+    color: COLORS.text,
+    marginBottom: 8,
     textAlign: "center",
   },
   permissionText: {
-    color: "#AAAAAA",
-    fontSize: 14,
-    lineHeight: 20,
+    ...TYPE.subhead,
+    color: COLORS.textSecondary,
     textAlign: "center",
     marginBottom: 28,
+    maxWidth: 320,
   },
   scanningOverlay: {
     ...StyleSheet.absoluteFillObject,
@@ -466,128 +328,20 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   scanningText: {
-    color: "white",
-    fontSize: 16,
-    fontWeight: "600",
+    ...TYPE.headline,
+    color: COLORS.text,
     marginTop: 16,
-  },
-  disabledBtn: {
-    opacity: 0.6,
   },
   simulateBtn: {
-    marginTop: 12,
-    padding: 12,
+    marginTop: 8,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    justifyContent: "center",
   },
   simulateText: {
-    color: "#555555",
-    fontSize: 14,
-  },
-  primaryBtn: {
-    backgroundColor: "#0057FF",
-    height: 56,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    width: "100%",
-  },
-  primaryBtnText: { color: "white", fontWeight: "700", fontSize: 16 },
-  modeToggleRow: {
-    flexDirection: "row",
-    backgroundColor: "#1A1A1A",
-    borderRadius: 12,
-    padding: 4,
-    marginBottom: 16,
-    width: "100%",
-  },
-  modeToggleBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    alignItems: "center",
-    borderRadius: 8,
-  },
-  modeToggleBtnActive: {
-    backgroundColor: "#333333",
-  },
-  modeToggleText: {
-    color: "#888888",
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  modeToggleTextActive: {
-    color: "white",
-  },
-  uploadBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 16,
-    padding: 12,
-    backgroundColor: "rgba(0, 87, 255, 0.1)",
-    borderRadius: 12,
-    width: "100%",
-    borderWidth: 1,
-    borderColor: "rgba(0, 87, 255, 0.3)",
-  },
-  uploadBtnText: {
-    color: "#0057FF",
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  searchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#1A1A1A",
-    borderRadius: 12,
-    marginHorizontal: 20,
-    paddingHorizontal: 14,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: "#2A2A2A",
-  },
-  searchIcon: { fontSize: 18, marginRight: 8 },
-  searchInput: { flex: 1, height: 48, color: "white", fontSize: 15 },
-  searchResultRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: "#1A1A1A",
-  },
-  searchResultName: { color: "white", fontWeight: "600", fontSize: 15 },
-  searchResultMeta: { color: "#888888", fontSize: 12, marginTop: 2 },
-  sportChip: {
-    backgroundColor: "#1A1A1A",
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  sportChipText: { color: "#888888", fontSize: 11, fontWeight: "600" },
-  comingSoonContainer: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 24,
-  },
-  comingSoonCard: {
-    backgroundColor: "#111111",
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: "#222222",
-    padding: 32,
-    alignItems: "center",
-    width: "100%",
-  },
-  comingSoonTitle: {
-    color: "white",
-    fontSize: 20,
-    fontWeight: "700",
-    marginBottom: 8,
-    textAlign: "center",
-  },
-  comingSoonSubtitle: {
-    color: "#888888",
-    fontSize: 14,
-    textAlign: "center",
+    ...TYPE.subhead,
+    fontWeight: "500",
+    color: COLORS.textSecondary,
   },
 });
