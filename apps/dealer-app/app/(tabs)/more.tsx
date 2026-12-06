@@ -15,7 +15,7 @@ import { useState, useCallback } from "react";
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import * as WebBrowser from "expo-web-browser";
-import { makeRedirectUri } from "expo-auth-session";
+import { useEbayConnect } from "../../src/hooks/useEbayConnect";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { userService } from "../../src/services/userService";
 import { Ionicons } from "@expo/vector-icons";
@@ -38,9 +38,6 @@ import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
 import { SectionLabel } from "../../src/components/ui/SectionLabel";
 import Toast from "react-native-toast-message";
 
-const EBAY_AUTH_URL = process.env.EXPO_PUBLIC_EBAY_AUTH_URL || 'https://auth.ebay.com/oauth2/authorize';
-const EBAY_CLIENT_ID = process.env.EXPO_PUBLIC_EBAY_CLIENT_ID;
-const EBAY_RU_NAME = process.env.EXPO_PUBLIC_EBAY_RU_NAME;
 
 /** 15% tint of a token color, for small status and icon backgrounds. */
 const tint = (color: string) => `${color}26`;
@@ -161,33 +158,8 @@ function MoreScreen() {
     },
   });
 
-  const handleEbayConnect = async () => {
-    if (!EBAY_CLIENT_ID || !EBAY_RU_NAME) {
-      Alert.alert('Config Missing', 'eBay Client ID or RU Name not configured.');
-      return;
-    }
-
-    const returnUrl = makeRedirectUri({ path: 'oauth/ebay' });
-    const userId = user?.id || 'current-user';
-    const stateStr = `${userId}___${returnUrl}`;
-    
-    const authUrl = `${EBAY_AUTH_URL}?client_id=${EBAY_CLIENT_ID}&response_type=code&redirect_uri=${EBAY_RU_NAME}&scope=${encodeURIComponent('https://api.ebay.com/oauth/api_scope/sell.inventory https://api.ebay.com/oauth/api_scope/sell.account')}&state=${encodeURIComponent(stateStr)}`;
-    
-    try {
-      const result = await WebBrowser.openAuthSessionAsync(authUrl, returnUrl);
-      
-      if (result.type === 'success' && result.url.includes('status=success')) {
-        queryClient.invalidateQueries({ queryKey: ['connected-platforms'] });
-        Alert.alert('Success', 'eBay connected and active listings synced successfully!');
-      } else if (result.type === 'success' && result.url.includes('status=error')) {
-        const url = new URL(result.url);
-        const msg = url.searchParams.get('message') || 'Unknown error';
-        Alert.alert('Error', msg);
-      }
-    } catch (error) {
-      Alert.alert('Error', 'Failed to open eBay login.');
-    }
-  };
+  // Signed eBay sign-in link from the backend (see src/hooks/useEbayConnect.ts)
+  const { connect: handleEbayConnect, isConnecting: isConnectingEbay } = useEbayConnect();
 
   const handlePickAvatar = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -360,12 +332,12 @@ function MoreScreen() {
             <SettingsRow
               icon="help-circle-outline"
               label="Help and support"
-              onPress={() => router.push("/about")}
+              onPress={() => WebBrowser.openBrowserAsync("https://rslcards.com/support")}
             />
             <SettingsRow
               icon="document-text-outline"
               label="Privacy and terms"
-              onPress={() => router.push("/about")}
+              onPress={() => WebBrowser.openBrowserAsync("https://rslcards.com/privacy-policy")}
             />
             <SettingsRow
               icon="information-circle-outline"
@@ -440,7 +412,19 @@ function MoreScreen() {
               </View>
             </View>
 
-            <Button label="Got it" variant="primary" onPress={() => setShowEbayModal(false)} />
+            <View style={{ gap: 10 }}>
+              <Button
+                label="Connect eBay"
+                variant="primary"
+                icon="link-outline"
+                loading={isConnectingEbay}
+                onPress={async () => {
+                  await handleEbayConnect();
+                  setShowEbayModal(false);
+                }}
+              />
+              <Button label="Not now" variant="ghost" onPress={() => setShowEbayModal(false)} />
+            </View>
           </Pressable>
         </Pressable>
       </Modal>

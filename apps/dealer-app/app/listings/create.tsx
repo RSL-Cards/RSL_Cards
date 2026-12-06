@@ -23,6 +23,7 @@ import { Button } from "../../src/components/ui/Button";
 import { formatMoney, formatGradeKey } from "../../src/utils/format";
 
 import { COLORS, TYPE, RADIUS, ICON_SIZE } from "../../src/constants/theme";
+import { useEbayConnect } from "../../src/hooks/useEbayConnect";
 const PLATFORM_DEFS = [
   {
     key: "ebay",
@@ -124,6 +125,7 @@ function Chip({ label, selected, onPress }: { label: string; selected: boolean; 
 
 export default function CreateListingScreen() {
   const router = useRouter();
+  const { connect: connectEbay, isConnecting: isConnectingEbay } = useEbayConnect();
   const insets = useSafeAreaInsets();
   const { inventoryId } = useLocalSearchParams<{ inventoryId?: string }>();
 
@@ -291,8 +293,9 @@ export default function CreateListingScreen() {
             {PLATFORMS.filter((p) => p.connected).length === 0 ? (
               <Tappable
                 style={styles.platformRow}
-                onPress={() => router.push("/settings/platforms" as any)}
-                accessibilityLabel="No platforms connected. Connect a platform"
+                onPress={connectEbay}
+                disabled={isConnectingEbay}
+                accessibilityLabel="No platforms connected. Connect eBay"
               >
                 <View style={[styles.platformMark, { backgroundColor: COLORS.surfaceRaised }]}>
                   <Ionicons name="storefront-outline" size={ICON_SIZE.md} color={COLORS.textMuted} />

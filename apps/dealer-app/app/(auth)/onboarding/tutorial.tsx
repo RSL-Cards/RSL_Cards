@@ -8,6 +8,7 @@ import { COLORS, MOTION, RADIUS, TYPE } from "../../../src/constants/theme";
 import { Button } from "../../../src/components/ui/Button";
 import { FadeInView } from "../../../src/components/ui/FadeInView";
 import { useReducedMotion } from "../../../src/lib/useReducedMotion";
+import { notificationService } from "../../../src/services/notificationService";
 const { width: SCREEN_WIDTH } = Dimensions.get('window')
 
 const SLIDES: {
@@ -145,7 +146,12 @@ export default function TutorialScreen() {
             variant="primary"
             icon="arrow-forward"
             iconPosition="right"
-            onPress={() => router.replace('/(tabs)')}
+            onPress={() => {
+              // End of onboarding: a natural moment to ask for notifications
+              // (sales, price jumps, show reminders). Doesn't block navigation.
+              notificationService.registerForPushNotificationsAsync({ prompt: true }).catch(() => {});
+              router.replace('/(tabs)');
+            }}
           />
         ) : (
           <Button
