@@ -65,6 +65,25 @@ export function normalizeCompsGradeKey(
   return parseGradeParts({ grade_key, grade_company, grade_value }).selectedGrade;
 }
 
+const GRADERS = "PSA|BGS|SGC|CGC|CSG|TAG|HGA|GMA|KSA|WCG";
+const TRAILING_GRADE = new RegExp(`\\s+(?:${GRADERS})\\s*\\d+(?:\\.\\d+)?\\s*$`, "i");
+
+/**
+ * The card part of a comps search, without its grade terms. The app asks for each grade
+ * separately ("… PSA 10", "… PSA 9", "… -psa -bgs …" for raw). Sending the provider this one
+ * base search instead lets every grade share a single cached fetch; the sales are then sorted
+ * into grades from their titles. One card costs a few provider requests instead of a few per grade.
+ */
+export function soldSearchBaseQuery(query: string): string {
+  const base = query
+    .replace(/(^|\s)-\S+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(TRAILING_GRADE, "")
+    .trim();
+  return base || query.trim();
+}
+
 export function buildCompsSearchQuery(card: CompsCardContext): string {
   const { selectedGrade, company } = parseGradeParts(card);
   const rawNegativeTerms = "-psa -bgs -sgc -cgc -slab -graded";

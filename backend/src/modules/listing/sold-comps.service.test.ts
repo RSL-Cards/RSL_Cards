@@ -209,6 +209,25 @@ describe("CompsAPI as the first provider", () => {
     ).rejects.toThrow("CompsAPI failed (500)");
   });
 
+  test("grade requests for one card running at once share a single fetch", async () => {
+    const calls = mockProviders({
+      comps: (url) => {
+        const p = Number(url.searchParams.get("page") ?? "1");
+        return new Response(JSON.stringify(compsPage([compsRow(`p${p}`, "2026-12-05T09:00:00Z")], p < 3)), {
+          status: 200,
+        });
+      },
+    });
+
+    // The app asks for raw, PSA 10, PSA 9 … at the same time; the repository sends all of them
+    // the same base search, so the provider sees each page once.
+    const service = new SoldCompsService(bothKeys);
+    await Promise.all(
+      Array.from({ length: 8 }, () => service.getAllPagesSoldItems("Shohei Ohtani 2018 Topps Update #US189")),
+    );
+    expect(calls.comps).toHaveLength(3);
+  });
+
   test("a delta fetch sends a date window and keeps newer rows even when pages are not newest-first", async () => {
     const stored = new Date("2026-12-01T12:00:00Z");
     const calls = mockProviders({

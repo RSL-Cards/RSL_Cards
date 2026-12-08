@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import type { EbayService } from "./ebay.service.js";
 import type { SoldCompsService } from "./sold-comps.service.js";
 import type { MyslabsService, MyslabsItem } from "./myslabs.service.js";
-import { normalizeCompsGradeKey } from "./comps-query.util.js";
+import { normalizeCompsGradeKey, soldSearchBaseQuery } from "./comps-query.util.js";
 
 const t500 = (s?: string | null) => s && s.length > 500 ? s.slice(0, 500) : (s || null);
 
@@ -296,30 +296,22 @@ export class ListingRepository {
       }
     }
 
-    let latestSoldAt: Date | null = null;
-    if (effectiveVariantId) {
-      const latestRes = await db.execute(sql`
-        SELECT MAX(sold_at) as latest_sold_at
-        FROM platform_sold_listings
-        WHERE variant_id = ${effectiveVariantId}
-          AND grade_key = ${gradeKey}
-      `);
-      if (latestRes.rows.length > 0 && (latestRes.rows[0] as any).latest_sold_at) {
-        latestSoldAt = new Date((latestRes.rows[0] as any).latest_sold_at);
-        console.log(`[COMPS] 🕒 Latest stored sold_at for variant ${effectiveVariantId} (${gradeKey}): ${latestSoldAt.toISOString()}`);
-      }
-    }
+    // One sold search per card, shared by every grade: the provider gets the card's base search
+    // (grade terms removed) with no per-grade delta, so the raw, PSA 10, PSA 9 … requests for the same
+    // card all hit the same cached fetch. matchesGrade below sorts the sales into this grade, and the
+    // content_hash on insert skips sales already stored.
+    const soldBaseQuery = soldSearchBaseQuery(queryForSold);
 
     console.log(`\n======================================================`);
     console.log(`[COMPS] 📡 Fetching LIVE comps for eBay...`);
     console.log(`[COMPS]  👉 Passing to Active Listings (Real eBay API): "${query}"`);
-    console.log(`[COMPS]  👉 Passing to Sold Comps API (Delta Min: ${latestSoldAt ? latestSoldAt.toISOString() : 'NONE'}): "${queryForSold}"`);
+    console.log(`[COMPS]  👉 Passing to Sold Comps API (shared by all grades): "${soldBaseQuery}" (for "${queryForSold}")`);
     console.log(`======================================================\n`);
     const ebayActiveStartTime = Date.now();
     const soldCompsStartTime = Date.now();
     
     const [soldResult, activeResult] = await Promise.allSettled([
-      soldCompsService.getAllPagesSoldItems(queryForSold, { minSoldAt: latestSoldAt }).finally(() => {
+      soldCompsService.getAllPagesSoldItems(soldBaseQuery).finally(() => {
         const duration = Date.now() - soldCompsStartTime;
         console.log(`[PERF] ⏱️ Sold Comps API (Multi-Page Delta Sold) took ${duration}ms`);
       }),
