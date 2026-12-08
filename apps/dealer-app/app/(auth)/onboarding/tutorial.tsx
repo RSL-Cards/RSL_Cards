@@ -1,186 +1,323 @@
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useEffect, useRef, useState } from 'react'
-import { Animated, Easing, View, Text, ScrollView, Dimensions, StyleSheet } from 'react-native'
-import { useRouter } from 'expo-router'
-import { Ionicons } from '@expo/vector-icons'
+import { useEffect, useRef } from "react";
+import { Animated, Easing, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 
-import { COLORS, MOTION, RADIUS, TYPE } from "../../../src/constants/theme";
+import { COLORS, ICON_SIZE, MOTION, RADIUS, TYPE } from "../../../src/constants/theme";
 import { Button } from "../../../src/components/ui/Button";
 import { FadeInView } from "../../../src/components/ui/FadeInView";
+import { SectionLabel } from "../../../src/components/ui/SectionLabel";
+import { IconName } from "../../../src/components/onboarding/Selectables";
+import { useAuthStore } from "../../../src/stores/authStore";
+import { haptics } from "../../../src/lib/haptics";
 import { useReducedMotion } from "../../../src/lib/useReducedMotion";
 import { notificationService } from "../../../src/services/notificationService";
-const { width: SCREEN_WIDTH } = Dimensions.get('window')
 
-const SLIDES: {
-  color: string
-  tint: string
-  iconName: keyof typeof Ionicons.glyphMap
-  title: string
-  subtitle: string
-}[] = [
-  {
-    color: COLORS.primaryText,
-    tint: 'rgba(37,99,235,0.16)',
-    iconName: 'bag-add-outline',
-    title: 'Tap Buy when you purchase a card',
-    subtitle: 'At a show, scan or search, enter the price, and you are done in about 10 seconds.',
-  },
-  {
-    color: COLORS.dangerText,
-    tint: 'rgba(232,0,28,0.14)',
-    iconName: 'cash-outline',
-    title: 'Tap Sell when you make a sale',
-    subtitle: 'Profit is calculated instantly, with a QR code for digital payment.',
-  },
-  {
-    color: COLORS.success,
-    tint: 'rgba(34,197,94,0.14)',
-    iconName: 'bar-chart-outline',
-    title: 'Track everything in Reports',
-    subtitle: 'Daily, weekly and monthly profit, so you always know your numbers.',
-  },
-]
+/** "Basketball, Baseball +2" */
+function shortList(items: string[], max = 2) {
+  if (items.length === 0) return "";
+  const head = items.slice(0, max).join(", ");
+  return items.length > max ? `${head} +${items.length - max}` : head;
+}
 
-const TOTAL_STEPS = 4;
-
-/** Thin brand-red progress bar that grows from the previous step to this one. */
-function StepProgress({ step }: { step: number }) {
+/** Green check that springs in, with one ring rippling out behind it. */
+function SuccessMark() {
   const reduced = useReducedMotion();
-  const from = (step - 1) / TOTAL_STEPS;
-  const to = step / TOTAL_STEPS;
-  const progress = useRef(new Animated.Value(from)).current;
+  const pop = useRef(new Animated.Value(reduced ? 1 : 0)).current;
+  const ripple = useRef(new Animated.Value(reduced ? 1 : 0)).current;
 
   useEffect(() => {
-    if (reduced) {
-      progress.setValue(to);
-      return;
-    }
-    Animated.timing(progress, {
-      toValue: to,
-      duration: MOTION.slow,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    }).start();
+    haptics.success();
+    if (reduced) return;
+    Animated.sequence([
+      Animated.delay(120),
+      Animated.parallel([
+        Animated.spring(pop, { toValue: 1, damping: 11, stiffness: 180, mass: 0.8, useNativeDriver: true }),
+        Animated.timing(ripple, {
+          toValue: 1,
+          duration: 900,
+          delay: 120,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]),
+    ]).start();
   }, [reduced]);
 
   return (
-    <View style={progressStyles.wrap}>
-      <View
-        style={progressStyles.track}
-        accessibilityRole="progressbar"
-        accessibilityLabel={`Step ${step} of ${TOTAL_STEPS}`}
-        accessibilityValue={{ min: 0, max: TOTAL_STEPS, now: step }}
-      >
+    <View style={styles.markWrap} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {!reduced ? (
         <Animated.View
           style={[
-            progressStyles.fill,
-            { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) },
+            styles.ripple,
+            {
+              opacity: ripple.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 0.6, 0] }),
+              transform: [{ scale: ripple.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1.9] }) }],
+            },
           ]}
         />
+      ) : null}
+      <Animated.View
+        style={[
+          styles.mark,
+          {
+            opacity: pop.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] }),
+            transform: [{ scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] }) }],
+          },
+        ]}
+      >
+        <Ionicons name="checkmark" size={44} color={COLORS.white} />
+      </Animated.View>
+    </View>
+  );
+}
+
+function SetupRow({ icon, label, value, muted }: { icon: IconName; label: string; value: string; muted?: boolean }) {
+  return (
+    <View style={styles.setupRow}>
+      <View style={styles.setupIcon}>
+        <Ionicons name={icon} size={ICON_SIZE.md} color={COLORS.textSecondary} />
       </View>
-      <Text style={progressStyles.stepText}>
-        Step {step} of {TOTAL_STEPS}
+      <Text style={styles.setupLabel}>{label}</Text>
+      <Text style={[styles.setupValue, muted && styles.setupValueMuted]} numberOfLines={1}>
+        {value}
       </Text>
     </View>
   );
 }
 
-const progressStyles = StyleSheet.create({
-  wrap: { paddingHorizontal: 20, paddingTop: 12 },
-  track: { height: 4, borderRadius: RADIUS.full, backgroundColor: COLORS.surfaceRaised, overflow: "hidden" },
-  fill: { height: 4, borderRadius: RADIUS.full, backgroundColor: COLORS.brand },
-  stepText: { ...TYPE.caption, color: COLORS.textMuted, marginTop: 12 },
-});
+const STEPS: { icon: IconName; color: string; tint: string; title: string; body: string }[] = [
+  {
+    icon: "bag-add-outline",
+    color: COLORS.primaryText,
+    tint: "rgba(37,99,235,0.16)",
+    title: "Tap Buy when you pay for a card",
+    body: "Scan or search it, enter what you paid, and it's in your inventory.",
+  },
+  {
+    icon: "cash-outline",
+    color: COLORS.dangerText,
+    tint: "rgba(232,0,28,0.14)",
+    title: "Tap Sell when a card goes",
+    body: "Your profit on the card is worked out the moment you log it.",
+  },
+  {
+    icon: "bar-chart-outline",
+    color: COLORS.success,
+    tint: "rgba(34,197,94,0.14)",
+    title: "Check Reports any time",
+    body: "Profit by day, by show, or for the whole year.",
+  },
+];
 
-export default function TutorialScreen() {
-  const router = useRouter()
-  const scrollRef = useRef<ScrollView>(null)
-  const [currentSlide, setCurrentSlide] = useState(0)
+export default function OnboardingFinishScreen() {
+  const router = useRouter();
+  const { payments } = useLocalSearchParams<{ payments?: string }>();
+  const user = useAuthStore((s) => s.user);
 
-  const handleScroll = (e: any) => {
-    const idx = Math.round(e.nativeEvent.contentOffset.x / SCREEN_WIDTH)
-    setCurrentSlide(idx)
-  }
+  // Greet by first name only when it looks like one; display names default to
+  // the email's local part ("jsmith42"), which reads oddly in a headline.
+  const firstName = (user?.displayName ?? "").trim().split(/\s+/)[0];
+  const looksLikeName = /^[A-Za-z][A-Za-z'-]{1,19}$/.test(firstName) && /\s/.test((user?.displayName ?? "").trim());
+  const greeting = looksLikeName ? `You're all set, ${firstName}` : "You're all set";
+  const paymentCount = Number(payments ?? 0) || 0;
+
+  const start = () => {
+    // End of onboarding: a natural moment to ask for notifications
+    // (sales, price jumps, show reminders). Doesn't block navigation.
+    notificationService.registerForPushNotificationsAsync({ prompt: true }).catch(() => {});
+    router.replace("/(tabs)");
+  };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StepProgress step={4} />
+    <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <SuccessMark />
 
-      <FadeInView style={{ alignItems: 'center', marginTop: 32, paddingHorizontal: 20 }}>
-        <Text style={styles.title} accessibilityRole="header">You're all set</Text>
-        <Text style={styles.subtitle}>Here's how RSL Cards works</Text>
-      </FadeInView>
+        <FadeInView delay={260} offset={12} style={styles.hero}>
+          <Text style={styles.title} accessibilityRole="header">
+            {greeting}
+          </Text>
+          <Text style={styles.subtitle}>Your table is ready. Here's what we set up for you.</Text>
+        </FadeInView>
 
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        onMomentumScrollEnd={handleScroll}
-        style={{ marginTop: 24 }}
-      >
-        {SLIDES.map((slide, i) => (
-          <View key={i} style={[styles.slide, { width: SCREEN_WIDTH }]}>
-            <View style={[styles.heroCircle, { backgroundColor: slide.tint }]}>
-              <Ionicons name={slide.iconName} size={44} color={slide.color} />
-            </View>
-            <Text style={styles.slideTitle}>{slide.title}</Text>
-            <Text style={styles.slideSubtitle}>{slide.subtitle}</Text>
+        <FadeInView delay={380} offset={12}>
+          <View style={styles.setupCard}>
+            <SetupRow icon="albums-outline" label="Cards" value={shortList(user?.sports ?? []) || "Not set"} />
+            <View style={styles.divider} />
+            <SetupRow icon="storefront-outline" label="Selling on" value={shortList(user?.sellChannels ?? []) || "Not set"} />
+            <View style={styles.divider} />
+            <SetupRow
+              icon="wallet-outline"
+              label="Payments"
+              value={paymentCount > 0 ? `${paymentCount} saved` : "Add in Settings"}
+              muted={paymentCount === 0}
+            />
           </View>
-        ))}
+        </FadeInView>
+
+        <FadeInView delay={480}>
+          <SectionLabel>How a deal works</SectionLabel>
+        </FadeInView>
+        <View>
+          {STEPS.map((s, i) => (
+            <FadeInView key={s.title} index={i} delay={540} offset={10}>
+              <View style={styles.step}>
+                <View style={styles.stepRail}>
+                  <View style={[styles.stepIcon, { backgroundColor: s.tint }]}>
+                    <Ionicons name={s.icon} size={ICON_SIZE.md} color={s.color} />
+                  </View>
+                  {i < STEPS.length - 1 ? <View style={styles.stepLine} /> : null}
+                </View>
+                <View style={styles.stepCopy}>
+                  <Text style={styles.stepTitle}>{s.title}</Text>
+                  <Text style={styles.stepBody}>{s.body}</Text>
+                </View>
+              </View>
+            </FadeInView>
+          ))}
+        </View>
       </ScrollView>
 
-      <View
-        style={styles.dotsRow}
-        accessibilityLabel={`Slide ${currentSlide + 1} of ${SLIDES.length}`}
-      >
-        {SLIDES.map((_, i) => (
-          <View key={i} style={[styles.dot, i === currentSlide && styles.dotActive]} />
-        ))}
-      </View>
-
-      <View style={styles.bottomSection}>
-        {currentSlide === SLIDES.length - 1 ? (
-          <Button
-            label="Get Started"
-            variant="primary"
-            icon="arrow-forward"
-            iconPosition="right"
-            onPress={() => {
-              // End of onboarding: a natural moment to ask for notifications
-              // (sales, price jumps, show reminders). Doesn't block navigation.
-              notificationService.registerForPushNotificationsAsync({ prompt: true }).catch(() => {});
-              router.replace('/(tabs)');
-            }}
-          />
-        ) : (
-          <Button
-            label="Next"
-            variant="secondary"
-            icon="arrow-forward"
-            iconPosition="right"
-            onPress={() => {
-              const next = currentSlide + 1
-              scrollRef.current?.scrollTo({ x: next * SCREEN_WIDTH, animated: true })
-              setCurrentSlide(next)
-            }}
-          />
-        )}
-      </View>
+      <FadeInView delay={700} style={styles.footer}>
+        <Button label="Go to my dashboard" variant="primary" size="lg" icon="arrow-forward" iconPosition="right" onPress={start} />
+      </FadeInView>
     </SafeAreaView>
-  )
+  );
 }
 
+const MARK = 88;
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  title: { ...TYPE.title2, color: COLORS.text, textAlign: 'center' },
-  subtitle: { ...TYPE.subhead, color: COLORS.textSecondary, textAlign: 'center', marginTop: 6 },
-  slide: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40 },
-  heroCircle: { width: 112, height: 112, borderRadius: 56, alignItems: 'center', justifyContent: 'center', marginBottom: 28 },
-  slideTitle: { ...TYPE.title3, fontSize: 20, lineHeight: 26, color: COLORS.text, textAlign: 'center', marginBottom: 8 },
-  slideSubtitle: { ...TYPE.callout, color: COLORS.textSecondary, textAlign: 'center', lineHeight: 21 },
-  dotsRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginTop: 24 },
-  dot: { width: 8, height: 8, borderRadius: RADIUS.full, backgroundColor: COLORS.surfaceRaised },
-  dotActive: { backgroundColor: COLORS.text, width: 24 },
-  bottomSection: { paddingHorizontal: 20, paddingBottom: 16, marginTop: 24 },
-})
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  content: {
+    paddingHorizontal: 20,
+    paddingTop: 36,
+    paddingBottom: 24,
+  },
+  markWrap: {
+    width: MARK,
+    height: MARK,
+    alignSelf: "center",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ripple: {
+    position: "absolute",
+    width: MARK,
+    height: MARK,
+    borderRadius: MARK / 2,
+    borderWidth: 2,
+    borderColor: COLORS.success,
+  },
+  mark: {
+    width: MARK,
+    height: MARK,
+    borderRadius: MARK / 2,
+    backgroundColor: COLORS.success,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  hero: {
+    alignItems: "center",
+    marginTop: 24,
+    marginBottom: 28,
+  },
+  title: {
+    ...TYPE.title1,
+    color: COLORS.text,
+    textAlign: "center",
+  },
+  subtitle: {
+    ...TYPE.body,
+    color: COLORS.textSecondary,
+    textAlign: "center",
+    marginTop: 8,
+  },
+  setupCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 14,
+  },
+  setupRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 56,
+  },
+  setupIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.surfaceRaised,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  setupLabel: {
+    ...TYPE.subhead,
+    color: COLORS.textSecondary,
+  },
+  setupValue: {
+    ...TYPE.subhead,
+    fontWeight: "600",
+    color: COLORS.text,
+    flex: 1,
+    textAlign: "right",
+  },
+  setupValueMuted: {
+    color: COLORS.textMuted,
+    fontWeight: "400",
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: COLORS.border,
+    marginLeft: 44,
+  },
+  step: {
+    flexDirection: "row",
+    gap: 14,
+  },
+  stepRail: {
+    alignItems: "center",
+    width: 40,
+  },
+  stepIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: RADIUS.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepLine: {
+    flex: 1,
+    width: 2,
+    borderRadius: 1,
+    backgroundColor: COLORS.surfaceRaised,
+    marginVertical: 6,
+  },
+  stepCopy: {
+    flex: 1,
+    paddingTop: 2,
+    paddingBottom: 20,
+  },
+  stepTitle: {
+    ...TYPE.headline,
+    color: COLORS.text,
+  },
+  stepBody: {
+    ...TYPE.subhead,
+    color: COLORS.textSecondary,
+    marginTop: 3,
+  },
+  footer: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 8,
+  },
+});

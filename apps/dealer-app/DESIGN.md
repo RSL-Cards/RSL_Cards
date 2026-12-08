@@ -114,3 +114,24 @@ Decision record, December 2026.
   "free trial" button, auto-advancing slides, stock card photos from eBay.
 - **Motion:** the visual rises and fades in when its slide is first shown, the
   active dot widens with the swipe. Both are skipped with Reduce Motion.
+
+## Account setup after sign-up (`app/(auth)/onboarding/*`)
+
+Decision record, December 2026.
+
+- **Why:** the four setup steps were plain chip lists with a thin bar, no way
+  back, and a three-tap carousel at the end. New dealers judge the product on
+  these first screens.
+- **Frame:** every step uses `OnboardingShell` (`src/components/onboarding/`):
+  back button, four-segment progress (the current segment fills on entry),
+  red overline naming the step, a large title, and a sticky footer with a
+  one-line status ("3 categories selected") above the main button.
+- **Steps:** 1 "What do you sell?" two-column `SelectTile`s with icons (hockey
+  is a small SVG, Ionicons has none), Select all. 2 "Where do you sell?"
+  `SelectRow`s grouped In person / Online, each with a one-line description.
+  3 "How do buyers pay you?" tap a payment app to open its field; Skip sends
+  no handles. 4 Finish: a green check that springs in with one ripple, the
+  dealer's setup summary, and "How a deal works" in three steps.
+- **Rules kept:** blue for selected, red for the main action, green for
+  success; no glows or gradients; Reduce Motion skips every animation.
+- **Values sent to the server are unchanged** (sport and channel strings).
