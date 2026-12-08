@@ -17,7 +17,7 @@ export default function RSLLoader({ size = 70, label = 'Loading...' }: RSLLoader
         <Image
           src="/rsl-logo.jpeg"
           alt="RSL Cards"
-          width={Math.round(size * 1.8)}
+          width={Math.round(size * 2.4)}
           height={Math.round(size * 0.65)}
           className="h-10 w-auto object-contain drop-shadow-[0_4px_20px_rgba(0,0,0,0.7)] animate-loader-pulse relative z-10"
           priority

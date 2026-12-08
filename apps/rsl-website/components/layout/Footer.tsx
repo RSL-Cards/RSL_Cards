@@ -10,7 +10,7 @@ export default function Footer() {
           <Image
             src="/rsl-logo.jpeg"
             alt="RSL Cards"
-            width={140}
+            width={185}
             height={50}
             className="-ml-1 h-12 w-auto object-contain"
           />

@@ -52,8 +52,9 @@ export default function RSLLoader({ size = 80, label = "Loading" }: RSLLoaderPro
     outputRange: [-BAR_WIDTH, TRACK_WIDTH],
   });
 
-  const logoWidth = Math.round(size * 1.8);
+  // rsl-logo.jpeg is a 975x263 lockup (icon + wordmark).
   const logoHeight = Math.round(size * 0.65);
+  const logoWidth = Math.round(logoHeight * (975 / 263));
 
   return (
     <View
