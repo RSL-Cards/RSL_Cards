@@ -92,6 +92,8 @@ export class EcsStack extends cdk.Stack {
       'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY',
       'RESEND_API_KEY', 'ONESIGNAL_APP_ID', 'ONESIGNAL_REST_API_KEY',
       'SOLD_COMPS_KEY', 'SPORTRADAR_ASSOCIATED_PRESS',
+      // Create /rsl/<env>/config/compsapi_key (SecureString) before deploying, as with PSA_API_TOKEN below.
+      'COMPSAPI_KEY',
       'MYSLABS_CLIENT_ID', 'MYSLABS_CLIENT_SECRET',
       // Create /rsl/<env>/config/psa_api_token (SecureString) before deploying: ECS won't
       // start tasks whose secret parameter is missing.
