@@ -13,10 +13,11 @@ const pool = new pg.Pool({
   min: env.DB_POOL_MIN,
   max: env.DB_POOL_MAX,
   ssl: isProduction ? { rejectUnauthorized: false } : undefined,
-});
-
-pool.on('connect', (client) => {
-  client.query("SET timezone = 'UTC'");
+  // Every session runs in UTC. Sent as a startup parameter so it is set before the
+  // connection is handed out; the old un-awaited `SET timezone` in a 'connect' handler
+  // overlapped the caller's first query (pg's "client is already executing a query"
+  // deprecation warning, which becomes an error in pg 9).
+  options: "-c TimeZone=UTC",
 });
 
 import { DefaultLogger, LogWriter } from "drizzle-orm/logger";
