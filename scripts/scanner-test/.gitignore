@@ -1,0 +1,5 @@
+.env
+photos/
+results.csv
+results.md
+raw-responses.json
