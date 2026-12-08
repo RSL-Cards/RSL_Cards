@@ -187,15 +187,37 @@ export const initWorker = () => {
         let isSuccess = true;
         let errorMessage = "";
 
+        // The nightly refresh used to re-fetch every card/grade in every dealer's inventory, and
+        // each fetch uses paid sold-comps.com requests. Skip it when this card/grade's eBay comps
+        // were fetched within COMP_REFRESH_MIN_AGE_HOURS (by an earlier run or by a dealer opening
+        // the card); opening a card still refreshes comps older than a day.
+        const COMP_REFRESH_MIN_AGE_HOURS = 72;
+        let ebayRecentlyFetched = false;
+        if (item.variant_id) {
+          const fresh = await db.execute(sql`
+            SELECT 1 FROM card_comp_snapshots
+            WHERE variant_id = ${item.variant_id}
+              AND platform = 'ebay'
+              AND grade_key = ${normalizeCompsGradeKey(fetchParams.grade_key) || "RAW"}
+              AND fetched_at >= NOW() - make_interval(hours => ${COMP_REFRESH_MIN_AGE_HOURS})
+            LIMIT 1
+          `);
+          ebayRecentlyFetched = fresh.rows.length > 0;
+        }
+
         try {
-          try {
-            const ebayRes = await listingRepo.ebaySold(fetchParams, ebayService, soldCompsService);
-            soldStored += ebayRes?.last30Days?.items?.length || 0;
-            activeStored += ebayRes?.activeListings?.length || 0;
-          } catch (err: any) {
-            isSuccess = false;
-            errorMessage = `eBay: ${err.message}`;
-            logger.error(`[WORKER] Error fetching eBay comps: ${err.message}`);
+          if (ebayRecentlyFetched) {
+            logger.info(`[WORKER] Skipping eBay comps for ${fetchParams.q} (${fetchParams.grade_key}): fetched within ${COMP_REFRESH_MIN_AGE_HOURS}h`);
+          } else {
+            try {
+              const ebayRes = await listingRepo.ebaySold(fetchParams, ebayService, soldCompsService);
+              soldStored += ebayRes?.last30Days?.items?.length || 0;
+              activeStored += ebayRes?.activeListings?.length || 0;
+            } catch (err: any) {
+              isSuccess = false;
+              errorMessage = `eBay: ${err.message}`;
+              logger.error(`[WORKER] Error fetching eBay comps: ${err.message}`);
+            }
           }
           
           await delay(1500); // Avoid rate limits
