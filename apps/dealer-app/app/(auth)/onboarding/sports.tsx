@@ -1,176 +1,114 @@
-import { SafeAreaView } from "react-native-safe-area-context";
-import { useEffect, useRef, useState } from "react";
-import { Animated, Easing, ScrollView, View, Text, StyleSheet } from "react-native";
+import { useState } from "react";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import { useOnboardingStore } from "../../../src/stores/onboardingStore";
 
-import { COLORS, ICON_SIZE, MOTION, RADIUS, TYPE } from "../../../src/constants/theme";
+import { useOnboardingStore } from "../../../src/stores/onboardingStore";
+import { COLORS, TYPE } from "../../../src/constants/theme";
 import { Button } from "../../../src/components/ui/Button";
 import { Tappable } from "../../../src/components/ui/Tappable";
 import { FadeInView } from "../../../src/components/ui/FadeInView";
-import { useReducedMotion } from "../../../src/lib/useReducedMotion";
+import { FooterStatus, OnboardingShell } from "../../../src/components/onboarding/OnboardingShell";
+import { HockeyIcon, IconName, SelectTile } from "../../../src/components/onboarding/Selectables";
+import { haptics } from "../../../src/lib/haptics";
 
-// Ionicons has no hockey or MMA glyphs, so sports are text-only chips.
-const SPORTS = ["Football", "Basketball", "Baseball", "Hockey", "Soccer", "MMA", "Other"];
+// `value` is what the server stores; keep these strings unchanged.
+const SPORTS: { value: string; icon?: IconName; hint?: string }[] = [
+  { value: "Basketball", icon: "basketball-outline" },
+  { value: "Baseball", icon: "baseball-outline" },
+  { value: "Football", icon: "american-football-outline" },
+  { value: "Hockey" },
+  { value: "Soccer", icon: "football-outline" },
+  { value: "MMA", icon: "body-outline" },
+  { value: "Other", icon: "albums-outline", hint: "TCG, non-sport and more" },
+];
 
-const TOTAL_STEPS = 4;
-
-/** Thin brand-red progress bar that grows from the previous step to this one. */
-function StepProgress({ step }: { step: number }) {
-  const reduced = useReducedMotion();
-  const from = (step - 1) / TOTAL_STEPS;
-  const to = step / TOTAL_STEPS;
-  const progress = useRef(new Animated.Value(from)).current;
-
-  useEffect(() => {
-    if (reduced) {
-      progress.setValue(to);
-      return;
-    }
-    Animated.timing(progress, {
-      toValue: to,
-      duration: MOTION.slow,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    }).start();
-  }, [reduced]);
-
-  return (
-    <View style={progressStyles.wrap}>
-      <View
-        style={progressStyles.track}
-        accessibilityRole="progressbar"
-        accessibilityLabel={`Step ${step} of ${TOTAL_STEPS}`}
-        accessibilityValue={{ min: 0, max: TOTAL_STEPS, now: step }}
-      >
-        <Animated.View
-          style={[
-            progressStyles.fill,
-            { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) },
-          ]}
-        />
-      </View>
-      <Text style={progressStyles.stepText}>
-        Step {step} of {TOTAL_STEPS}
-      </Text>
-    </View>
-  );
-}
-
-const progressStyles = StyleSheet.create({
-  wrap: { paddingHorizontal: 20, paddingTop: 12 },
-  track: { height: 4, borderRadius: RADIUS.full, backgroundColor: COLORS.surfaceRaised, overflow: "hidden" },
-  fill: { height: 4, borderRadius: RADIUS.full, backgroundColor: COLORS.brand },
-  stepText: { ...TYPE.caption, color: COLORS.textMuted, marginTop: 12 },
-});
-
-/** Selectable pill: neutral surface, or blue tint + blue border + check when picked. */
-function SelectChip({
-  label,
-  icon,
-  selected,
-  onPress,
-}: {
-  label: string;
-  icon?: keyof typeof Ionicons.glyphMap;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Tappable
-      style={[chipStyles.chip, selected && chipStyles.chipSelected]}
-      onPress={onPress}
-      pressScale={0.96}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: selected }}
-      accessibilityLabel={label}
-    >
-      {icon ? (
-        <Ionicons name={icon} size={ICON_SIZE.sm} color={selected ? COLORS.primaryText : COLORS.textSecondary} />
-      ) : null}
-      <Text style={[chipStyles.label, selected && chipStyles.labelSelected]}>{label}</Text>
-      {selected ? <Ionicons name="checkmark" size={ICON_SIZE.sm} color={COLORS.primaryText} /> : null}
-    </Tappable>
-  );
-}
-
-const chipStyles = StyleSheet.create({
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    minHeight: 44,
-    paddingHorizontal: 18,
-    borderRadius: RADIUS.full,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  chipSelected: {
-    backgroundColor: "rgba(37,99,235,0.16)",
-    borderColor: COLORS.primary,
-  },
-  label: { ...TYPE.subhead, fontWeight: "600", color: COLORS.textSecondary },
-  labelSelected: { color: COLORS.text },
-});
+const GAP = 12;
 
 export default function SportsScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const saved = useOnboardingStore((s) => s.sports);
   const setSports = useOnboardingStore((s) => s.setSports);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>(saved);
 
-  const toggle = (sport: string) => {
-    setSelected((prev) =>
-      prev.includes(sport) ? prev.filter((s) => s !== sport) : [...prev, sport],
-    );
+  const tileW = (width - 40 - GAP) / 2;
+  const allSelected = selected.length === SPORTS.length;
+
+  const toggle = (sport: string) =>
+    setSelected((prev) => (prev.includes(sport) ? prev.filter((s) => s !== sport) : [...prev, sport]));
+
+  const toggleAll = () => {
+    haptics.tap();
+    setSelected(allSelected ? [] : SPORTS.map((s) => s.value));
   };
 
+  const status =
+    selected.length === 0
+      ? "Pick at least one to continue"
+      : `${selected.length} ${selected.length === 1 ? "category" : "categories"} selected`;
+
   return (
-    <SafeAreaView style={styles.container}>
-      <StepProgress step={1} />
-
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={styles.title} accessibilityRole="header">What do you sell?</Text>
-        <Text style={styles.subtitle}>
-          We'll personalize your card database
-        </Text>
-
-        <View style={styles.chipsGrid}>
-          {SPORTS.map((sport, i) => (
-            <FadeInView key={sport} index={i}>
-              <SelectChip
-                label={sport}
-                selected={selected.includes(sport)}
-                onPress={() => toggle(sport)}
-              />
-            </FadeInView>
-          ))}
-        </View>
-      </ScrollView>
-
-      <View style={styles.bottomSection}>
-        <Button
-          label="Continue"
-          icon="arrow-forward"
-          iconPosition="right"
-          variant="primary"
-          disabled={selected.length === 0}
-          onPress={() => {
-            setSports(selected);
-            router.push("/(auth)/onboarding/sell-methods");
-          }}
-        />
+    <OnboardingShell
+      step={1}
+      allowBack={false}
+      title="What do you sell?"
+      subtitle="We'll set up your inventory around the cards you deal in."
+      accessory={
+        <Tappable onPress={toggleAll} haptic="none" style={styles.link} accessibilityLabel={allSelected ? "Clear all" : "Select all"}>
+          <Text style={styles.linkText}>{allSelected ? "Clear" : "Select all"}</Text>
+        </Tappable>
+      }
+      footer={
+        <>
+          <FooterStatus text={status} tone={selected.length ? "active" : "muted"} />
+          <Button
+            label="Continue"
+            icon="arrow-forward"
+            iconPosition="right"
+            variant="primary"
+            size="lg"
+            disabled={selected.length === 0}
+            onPress={() => {
+              // Keep the on-screen order, not the tap order.
+              setSports(SPORTS.map((s) => s.value).filter((v) => selected.includes(v)));
+              router.push("/(auth)/onboarding/sell-methods");
+            }}
+          />
+        </>
+      }
+    >
+      <View style={styles.grid}>
+        {SPORTS.map((s, i) => (
+          <FadeInView key={s.value} index={i} delay={80} offset={14}>
+            <SelectTile
+              width={s.hint ? width - 40 : tileW}
+              label={s.value}
+              hint={s.hint}
+              icon={s.icon}
+              renderIcon={s.value === "Hockey" ? (c) => <HockeyIcon color={c} /> : undefined}
+              selected={selected.includes(s.value)}
+              onPress={() => toggle(s.value)}
+            />
+          </FadeInView>
+        ))}
       </View>
-    </SafeAreaView>
+    </OnboardingShell>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  content: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 24 },
-  title: { ...TYPE.title2, color: COLORS.text },
-  subtitle: { ...TYPE.subhead, color: COLORS.textSecondary, marginTop: 6 },
-  chipsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 28 },
-  bottomSection: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 },
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: GAP,
+  },
+  link: {
+    minHeight: 44,
+    marginTop: -12,
+    justifyContent: "center",
+  },
+  linkText: {
+    ...TYPE.headline,
+    color: COLORS.primaryText,
+  },
 });

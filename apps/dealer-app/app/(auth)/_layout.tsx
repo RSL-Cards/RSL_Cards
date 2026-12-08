@@ -8,10 +8,10 @@ export default function AuthLayout() {
       <Stack.Screen name="welcome" />
       <Stack.Screen name="login" />
       <Stack.Screen name="register" />
-      <Stack.Screen name="onboarding/sports" />
+      <Stack.Screen name="onboarding/sports" options={{ gestureEnabled: false }} />
       <Stack.Screen name="onboarding/sell-methods" />
       <Stack.Screen name="onboarding/payment-setup" />
-      <Stack.Screen name="onboarding/tutorial" />
+      <Stack.Screen name="onboarding/tutorial" options={{ animation: "fade", gestureEnabled: false }} />
     </Stack>
   )
 }

@@ -1,191 +1,133 @@
-import { SafeAreaView } from "react-native-safe-area-context";
-import { useEffect, useRef, useState } from "react";
-import {
-  Animated,
-  Easing,
-  View,
-  Text,
-  TextInput,
-  StyleSheet,
-  ScrollView,
-  KeyboardAvoidingView,
-  Platform,
-} from "react-native";
+import { useRef, useState } from "react";
+import { LayoutAnimation, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+
 import { useOnboardingStore } from "../../../src/stores/onboardingStore";
 import { useCompleteOnboarding } from "../../../src/hooks/useAuth";
-
-import { COLORS, ICON_SIZE, MOTION, RADIUS, TYPE } from "../../../src/constants/theme";
+import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../../../src/constants/theme";
 import { Button } from "../../../src/components/ui/Button";
 import { Tappable } from "../../../src/components/ui/Tappable";
 import { FadeInView } from "../../../src/components/ui/FadeInView";
+import { FooterStatus, OnboardingShell } from "../../../src/components/onboarding/OnboardingShell";
+import { IconName } from "../../../src/components/onboarding/Selectables";
 import { useReducedMotion } from "../../../src/lib/useReducedMotion";
 
-// Letter badges keep each payment app's own brand color.
-const PAYMENT_PLATFORMS = [
-  {
-    key: "venmo",
-    label: "Venmo",
-    icon: "V",
-    iconBg: "#5C27D9",
-    placeholder: "@handle",
-  },
-  {
-    key: "cashapp",
-    label: "Cash App",
-    icon: "$",
-    iconBg: COLORS.success,
-    placeholder: "$cashtag",
-  },
-  {
-    key: "zelle",
-    label: "Zelle",
-    icon: "Z",
-    iconBg: "#6E00FF",
-    placeholder: "Phone or email",
-  },
-  {
-    key: "paypal",
-    label: "PayPal",
-    icon: "P",
-    iconBg: "#003087",
-    placeholder: "Email",
-  },
+type PaymentKey = "venmo" | "cashapp" | "zelle" | "paypal";
+
+// Same icons and brand colors as Settings, so the two screens match.
+const PLATFORMS: { key: PaymentKey; label: string; icon: IconName; color: string; placeholder: string }[] = [
+  { key: "venmo", label: "Venmo", icon: "wallet-outline", color: "#008CFF", placeholder: "@handle" },
+  { key: "cashapp", label: "Cash App", icon: "logo-usd", color: "#00D632", placeholder: "$cashtag" },
+  { key: "zelle", label: "Zelle", icon: "card-outline", color: "#6C1CD1", placeholder: "Phone or email" },
+  { key: "paypal", label: "PayPal", icon: "logo-paypal", color: "#003087", placeholder: "Email" },
 ];
-
-const TOTAL_STEPS = 4;
-
-/** Thin brand-red progress bar that grows from the previous step to this one. */
-function StepProgress({ step }: { step: number }) {
-  const reduced = useReducedMotion();
-  const from = (step - 1) / TOTAL_STEPS;
-  const to = step / TOTAL_STEPS;
-  const progress = useRef(new Animated.Value(from)).current;
-
-  useEffect(() => {
-    if (reduced) {
-      progress.setValue(to);
-      return;
-    }
-    Animated.timing(progress, {
-      toValue: to,
-      duration: MOTION.slow,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    }).start();
-  }, [reduced]);
-
-  return (
-    <View style={progressStyles.wrap}>
-      <View
-        style={progressStyles.track}
-        accessibilityRole="progressbar"
-        accessibilityLabel={`Step ${step} of ${TOTAL_STEPS}`}
-        accessibilityValue={{ min: 0, max: TOTAL_STEPS, now: step }}
-      >
-        <Animated.View
-          style={[
-            progressStyles.fill,
-            { width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) },
-          ]}
-        />
-      </View>
-      <Text style={progressStyles.stepText}>
-        Step {step} of {TOTAL_STEPS}
-      </Text>
-    </View>
-  );
-}
-
-const progressStyles = StyleSheet.create({
-  wrap: { paddingHorizontal: 20, paddingTop: 12 },
-  track: { height: 4, borderRadius: RADIUS.full, backgroundColor: COLORS.surfaceRaised, overflow: "hidden" },
-  fill: { height: 4, borderRadius: RADIUS.full, backgroundColor: COLORS.brand },
-  stepText: { ...TYPE.caption, color: COLORS.textMuted, marginTop: 12 },
-});
 
 function PaymentRow({
   platform,
   value,
-  onChangeText,
+  open,
+  last,
+  onToggle,
+  onChange,
+  onDone,
 }: {
-  platform: (typeof PAYMENT_PLATFORMS)[number];
+  platform: (typeof PLATFORMS)[number];
   value: string;
-  onChangeText: (v: string) => void;
+  open: boolean;
+  last: boolean;
+  onToggle: () => void;
+  onChange: (v: string) => void;
+  onDone: () => void;
 }) {
-  const [focused, setFocused] = useState(false);
+  const filled = value.trim().length > 0;
   return (
-    <View style={styles.paymentCard}>
-      <View style={[styles.iconCircle, { backgroundColor: platform.iconBg }]}>
-        <Text style={styles.iconText}>{platform.icon}</Text>
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.platformLabel}>{platform.label}</Text>
-        <TextInput
-          style={[styles.platformInput, focused && styles.platformInputFocused]}
-          placeholder={platform.placeholder}
-          placeholderTextColor={COLORS.textMuted}
-          selectionColor={COLORS.primaryText}
-          accessibilityLabel={`${platform.label} handle`}
-          value={value}
-          onChangeText={onChangeText}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          autoCapitalize="none"
-        />
-      </View>
+    <View style={[styles.row, !last && styles.rowDivider]}>
+      <Tappable
+        onPress={onToggle}
+        pressScale={0.98}
+        style={styles.rowHead}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={filled ? `${platform.label}, ${value.trim()}, edit` : `Add ${platform.label}`}
+      >
+        <View style={[styles.badge, { backgroundColor: platform.color }]}>
+          <Ionicons name={platform.icon} size={ICON_SIZE.md} color={COLORS.white} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.rowLabel}>{platform.label}</Text>
+          <Text style={[styles.rowValue, filled && styles.rowValueFilled]} numberOfLines={1}>
+            {filled ? value.trim() : "Not added"}
+          </Text>
+        </View>
+        {filled && !open ? (
+          <Ionicons name="checkmark-circle" size={ICON_SIZE.lg} color={COLORS.success} />
+        ) : (
+          <Text style={styles.action}>{open ? "Done" : "Add"}</Text>
+        )}
+      </Tappable>
+      {open ? (
+        <View style={styles.inputWrap}>
+          <TextInput
+            style={styles.input}
+            autoFocus
+            value={value}
+            onChangeText={onChange}
+            placeholder={platform.placeholder}
+            placeholderTextColor={COLORS.textMuted}
+            selectionColor={COLORS.primaryText}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType={platform.key === "paypal" ? "email-address" : "default"}
+            returnKeyType="done"
+            onSubmitEditing={onDone}
+            accessibilityLabel={`${platform.label} handle`}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
 
 export default function PaymentSetupScreen() {
+  const reduced = useReducedMotion();
   const sports = useOnboardingStore((s) => s.sports);
   const sellChannels = useOnboardingStore((s) => s.sellChannels);
   const [handles, setHandles] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState<PaymentKey | null>(null);
+  const skipping = useRef(false);
 
   const { mutate: submit, isPending, error } = useCompleteOnboarding();
 
-  const handleContinue = () => {
-    const paymentMethods = PAYMENT_PLATFORMS.filter((p) =>
-      handles[p.key]?.trim(),
-    ).map((p) => ({ type: p.key as any, handle: handles[p.key].trim() }));
+  const animate = () => {
+    if (!reduced) LayoutAnimation.configureNext(LayoutAnimation.create(220, "easeInEaseOut", "opacity"));
+  };
+
+  const toggle = (key: PaymentKey) => {
+    animate();
+    setOpen((cur) => (cur === key ? null : key));
+  };
+
+  const added = PLATFORMS.filter((p) => handles[p.key]?.trim());
+
+  const finish = (withPayments: boolean) => {
+    skipping.current = !withPayments;
+    const paymentMethods = withPayments ? added.map((p) => ({ type: p.key, handle: handles[p.key].trim() })) : [];
     submit({ sports, sellChannels, paymentMethods });
   };
 
+  const status =
+    added.length === 0
+      ? "Optional. You can add these later in Settings."
+      : `${added.length} payment ${added.length === 1 ? "app" : "apps"} added`;
+
   return (
-    <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <StepProgress step={3} />
-
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <Text style={styles.title} accessibilityRole="header">Set up payments</Text>
-          <Text style={styles.subtitle}>
-            Add your handles to show a payment QR code during sales. All optional.
-          </Text>
-
-          <View style={styles.cardsContainer}>
-            {PAYMENT_PLATFORMS.map((p, i) => (
-              <FadeInView key={p.key} index={i}>
-                <PaymentRow
-                  platform={p}
-                  value={handles[p.key] || ""}
-                  onChangeText={(v) =>
-                    setHandles((prev) => ({ ...prev, [p.key]: v }))
-                  }
-                />
-              </FadeInView>
-            ))}
-          </View>
-        </ScrollView>
-
-        <View style={styles.bottomSection}>
+    <OnboardingShell
+      step={3}
+      keyboard
+      title="How do buyers pay you?"
+      subtitle="Save the apps you take payment on, so they're ready when you make a sale."
+      footer={
+        <>
           {error ? (
             <View style={styles.errorRow} accessibilityLiveRegion="polite">
               <Ionicons name="alert-circle" size={ICON_SIZE.sm} color={COLORS.dangerText} />
@@ -194,74 +136,146 @@ export default function PaymentSetupScreen() {
                   "Couldn't save your setup. Check your connection and try again."}
               </Text>
             </View>
-          ) : null}
+          ) : (
+            <FooterStatus text={status} tone={added.length ? "active" : "muted"} />
+          )}
           <Button
-            label="Continue"
+            label="Finish setup"
             icon="arrow-forward"
             iconPosition="right"
             variant="primary"
-            onPress={handleContinue}
-            loading={isPending}
+            size="lg"
+            onPress={() => finish(true)}
+            loading={isPending && !skipping.current}
+            disabled={isPending}
           />
-          <Tappable onPress={handleContinue} style={styles.skipBtn}>
-            <Text style={styles.skipText}>Skip for now</Text>
-          </Tappable>
+          {added.length === 0 ? (
+            <Tappable onPress={() => finish(false)} disabled={isPending} style={styles.skipBtn}>
+              <Text style={styles.skipText}>Skip for now</Text>
+            </Tappable>
+          ) : null}
+        </>
+      }
+    >
+      <FadeInView delay={80} offset={10}>
+        <View style={styles.list}>
+          {PLATFORMS.map((p, i) => (
+            <PaymentRow
+              key={p.key}
+              platform={p}
+              value={handles[p.key] || ""}
+              open={open === p.key}
+              last={i === PLATFORMS.length - 1}
+              onToggle={() => toggle(p.key)}
+              onChange={(v) => setHandles((prev) => ({ ...prev, [p.key]: v }))}
+              onDone={() => {
+                animate();
+                setOpen(null);
+              }}
+            />
+          ))}
         </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+      </FadeInView>
+
+      <FadeInView delay={200} style={styles.note}>
+        <Ionicons name="lock-closed-outline" size={ICON_SIZE.sm} color={COLORS.textMuted} />
+        <Text style={styles.noteText}>
+          We only save your handles. RSL Cards never moves money or connects to these accounts.
+        </Text>
+      </FadeInView>
+    </OnboardingShell>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  content: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 24 },
-  title: { ...TYPE.title2, color: COLORS.text },
-  subtitle: { ...TYPE.subhead, color: COLORS.textSecondary, marginTop: 6 },
-  cardsContainer: { marginTop: 28, gap: 12 },
-  paymentCard: {
-    backgroundColor: COLORS.surface,
+  list: {
     borderRadius: RADIUS.lg,
+    overflow: "hidden",
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: 16,
+  },
+  row: {
+    backgroundColor: COLORS.surface,
+  },
+  rowDivider: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.border,
+  },
+  rowHead: {
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
+    minHeight: 68,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
-  iconCircle: {
+  badge: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: RADIUS.md,
     alignItems: "center",
     justifyContent: "center",
   },
-  iconText: { color: COLORS.white, fontWeight: "700", fontSize: 17 },
-  platformLabel: {
+  rowLabel: {
     ...TYPE.headline,
-    fontSize: 15,
     color: COLORS.text,
-    marginBottom: 8,
   },
-  platformInput: {
-    backgroundColor: COLORS.surfaceRaised,
-    borderRadius: RADIUS.md,
+  rowValue: {
+    ...TYPE.footnote,
+    color: COLORS.textMuted,
+    marginTop: 1,
+  },
+  rowValueFilled: {
+    color: COLORS.textSecondary,
+  },
+  action: {
+    ...TYPE.headline,
+    color: COLORS.primaryText,
+    paddingHorizontal: 4,
+  },
+  inputWrap: {
+    paddingHorizontal: 14,
+    paddingBottom: 14,
+    paddingLeft: 68,
+  },
+  input: {
     height: 48,
-    paddingHorizontal: 12,
-    paddingVertical: 0,
-    color: COLORS.text,
-    fontSize: 15,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surfaceRaised,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.primary,
+    paddingHorizontal: 12,
+    color: COLORS.text,
+    fontSize: 16,
   },
-  platformInputFocused: { borderColor: COLORS.textSecondary },
-  bottomSection: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 },
-  skipBtn: { alignSelf: "center", minHeight: 44, justifyContent: "center", paddingHorizontal: 16, marginTop: 4 },
-  skipText: { ...TYPE.subhead, fontWeight: "600", color: COLORS.textSecondary },
+  note: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginTop: 16,
+    paddingHorizontal: 4,
+  },
+  noteText: {
+    ...TYPE.footnote,
+    color: COLORS.textMuted,
+    flex: 1,
+  },
+  skipBtn: {
+    alignSelf: "center",
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    marginTop: -4,
+  },
+  skipText: {
+    ...TYPE.subhead,
+    fontWeight: "600",
+    color: COLORS.textSecondary,
+  },
   errorRow: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 8,
-    marginBottom: 12,
   },
   errorText: {
     ...TYPE.footnote,

@@ -245,12 +245,12 @@ export function useCompleteOnboarding() {
       if (user) setAuth(updatedUser as any);
       tokenStorage.setUser(updatedUser as any);
       reset();
-      Toast.show({
-        type: "success",
-        text1: "Profile saved!",
-        text2: "You're all set.",
+      // The finish screen is the success moment, so no toast here. Replace
+      // rather than push: the setup is saved, there is nothing to go back to.
+      router.replace({
+        pathname: "/(auth)/onboarding/tutorial",
+        params: { payments: String(res._payload?.paymentMethods?.length ?? 0) },
       });
-      router.push("/(auth)/onboarding/tutorial");
     },
     onError: (error) => {
       Toast.show({
