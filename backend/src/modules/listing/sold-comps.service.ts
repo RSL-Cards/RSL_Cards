@@ -20,6 +20,65 @@ export interface SoldCompsResponse {
   totalItems: number;
   hasNextPage: boolean;
   items: SoldCompsItem[];
+  /** Which API answered. CompsAPI rows are not guaranteed newest-first across pages. */
+  provider?: "compsapi" | "sold-comps";
+}
+
+// Two eBay sold-listing providers, tried in this order:
+// 1. CompsAPI (compsapi.com), when COMPSAPI_KEY is set. One row per listing (a listing that sold
+//    several units appears once), prices in USD, up to 3 years of history.
+// 2. sold-comps.com, when SOLD_COMPS_KEY is set, as the fallback.
+// A provider whose monthly quota is used up is skipped until its reset, so lookups go straight
+// to the other one.
+const COMPSAPI_BASE_URL = "https://api.compsapi.com/v1";
+const COMPSAPI_MAX_HISTORY_DAYS = 1095;
+const COMPSAPI_SITES: Record<string, string> = {
+  "ebay.com": "US",
+  "ebay.co.uk": "UK",
+  "ebay.de": "DE",
+  "ebay.fr": "FR",
+  "ebay.it": "IT",
+  "ebay.es": "ES",
+  "ebay.ca": "CA",
+  "ebay.com.au": "AU",
+};
+const COMPSAPI_CONDITIONS = new Set(["new", "open_box", "refurbished", "used", "parts"]);
+let compsApiPausedUntil = 0;
+
+function nextUtcMonthStart(now = Date.now()) {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+}
+
+function money(value: unknown) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Maps one CompsAPI /v1/sold row to the shape the rest of the app already uses. */
+export function compsApiRowToItem(row: any): SoldCompsItem | null {
+  const price = money(row?.price);
+  const endedAt = row?.last_sold ?? row?.ended_at;
+  if (price === null || !endedAt) return null;
+  const shipping = row?.shipping_cost == null ? null : money(row.shipping_cost);
+  return {
+    itemId: row.item_id != null ? String(row.item_id) : "",
+    url: row.url ?? "",
+    title: row.title ?? "",
+    endedAt: String(endedAt),
+    soldPrice: price.toFixed(2),
+    soldCurrency: "USD",
+    shippingPrice: shipping === null ? null : shipping.toFixed(2),
+    totalPrice: (price + (shipping ?? 0)).toFixed(2),
+    // CompsAPI does not return seller details.
+    sellerUsername: "",
+    sellerPositivePercent: 0,
+    sellerFeedbackScore: 0,
+  };
+}
+
+function newestFirst(a: SoldCompsItem, b: SoldCompsItem) {
+  return new Date(b.endedAt).getTime() - new Date(a.endedAt).getTime();
 }
 
 // Every page fetched from sold-comps.com counts against the plan's monthly request quota,
@@ -69,7 +128,19 @@ export function resetSoldCompsStateForTests() {
   sharedCache.clear();
   sharedInFlight.clear();
   quotaPausedUntil = 0;
+  compsApiPausedUntil = 0;
 }
+
+type SoldItemsOptions = {
+  count?: number;
+  page?: number;
+  offset?: number;
+  ebaySite?: string;
+  sortOrder?: string;
+  itemCondition?: string;
+  /** Only sales on or after this day are needed (CompsAPI uses it as a date window). */
+  soldSince?: Date | string | null;
+};
 
 export class SoldCompsService {
   private readonly baseUrl = "https://api.sold-comps.com/v1";
@@ -79,20 +150,9 @@ export class SoldCompsService {
   private readonly cache = sharedCache;
   private readonly inFlight = sharedInFlight;
 
-  async getSoldItems(
-    keyword: string,
-    options?: {
-      count?: number;
-      page?: number;
-      offset?: number;
-      ebaySite?: string;
-      sortOrder?: string;
-      itemCondition?: string;
-    }
-  ): Promise<SoldCompsResponse> {
-    const apiKey = this.env.SOLD_COMPS_KEY;
-    if (!apiKey) {
-      throw new Error("SOLD_COMPS_KEY is not configured");
+  async getSoldItems(keyword: string, options?: SoldItemsOptions): Promise<SoldCompsResponse> {
+    if (!this.env.COMPSAPI_KEY && !this.env.SOLD_COMPS_KEY) {
+      throw new Error("Neither COMPSAPI_KEY nor SOLD_COMPS_KEY is configured");
     }
 
     const cacheKey = `${keyword}:${JSON.stringify(options || {})}`;
@@ -101,57 +161,174 @@ export class SoldCompsService {
       return cached.data;
     }
 
-    if (Date.now() < quotaPausedUntil) {
-      throw new Error(
-        `SoldComps monthly quota used up; paused until ${new Date(quotaPausedUntil).toISOString()}`,
-      );
-    }
-
     if (this.inFlight.has(cacheKey)) {
       return this.inFlight.get(cacheKey)!;
     }
 
-    const promise = (async () => {
-      const url = new URL(`${this.baseUrl}/scrape`);
-      url.searchParams.set("keyword", keyword);
-      url.searchParams.set("count", String(options?.count ?? 240));
-      if (options?.page) {
-        url.searchParams.set("page", String(options.page));
-      }
-      if (options?.offset) {
-        url.searchParams.set("offset", String(options.offset));
-      }
-      url.searchParams.set("ebaySite", options?.ebaySite ?? "ebay.com");
-      url.searchParams.set("sortOrder", options?.sortOrder ?? "endedRecently");
-      url.searchParams.set("itemCondition", options?.itemCondition ?? "any");
-
-      const res = await fetch(url.toString(), {
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-        },
+    const promise = this.fetchFromProviders(keyword, options)
+      .then((data) => {
+        rememberResult(cacheKey, data);
+        return data;
+      })
+      .finally(() => {
+        this.inFlight.delete(cacheKey);
       });
-
-      if (!res.ok) {
-        const text = await res.text();
-        if (res.status === 429) {
-          const reset = quotaResetTime(text);
-          if (reset) {
-            quotaPausedUntil = reset;
-            console.warn(`[SoldCompsService] Monthly quota used up; pausing lookups until ${new Date(reset).toISOString()}`);
-          }
-        }
-        throw new Error(`SoldComps API failed (${res.status}): ${text}`);
-      }
-
-      const data = (await res.json()) as SoldCompsResponse;
-      rememberResult(cacheKey, data);
-      return data;
-    })().finally(() => {
-      this.inFlight.delete(cacheKey);
-    });
 
     this.inFlight.set(cacheKey, promise);
     return promise;
+  }
+
+  /** CompsAPI first, then sold-comps.com; throws only when every configured provider failed. */
+  private async fetchFromProviders(keyword: string, options?: SoldItemsOptions): Promise<SoldCompsResponse> {
+    const failures: string[] = [];
+
+    if (this.env.COMPSAPI_KEY) {
+      if (Date.now() < compsApiPausedUntil) {
+        failures.push(`CompsAPI paused until ${new Date(compsApiPausedUntil).toISOString()}`);
+      } else {
+        try {
+          return await this.fetchFromCompsApi(this.env.COMPSAPI_KEY, keyword, options);
+        } catch (err: any) {
+          failures.push(err.message);
+          if (this.env.SOLD_COMPS_KEY) {
+            console.warn(`[SoldCompsService] ${err.message}; falling back to sold-comps.com`);
+          }
+        }
+      }
+    }
+
+    if (this.env.SOLD_COMPS_KEY) {
+      if (Date.now() < quotaPausedUntil) {
+        failures.push(
+          `SoldComps monthly quota used up; paused until ${new Date(quotaPausedUntil).toISOString()}`,
+        );
+      } else {
+        try {
+          return await this.fetchFromSoldComps(this.env.SOLD_COMPS_KEY, keyword, options);
+        } catch (err: any) {
+          failures.push(err.message);
+        }
+      }
+    }
+
+    throw new Error(failures.join("; "));
+  }
+
+  private async fetchFromCompsApi(
+    apiKey: string,
+    keyword: string,
+    options?: SoldItemsOptions,
+  ): Promise<SoldCompsResponse> {
+    const size = Math.min(240, Math.max(10, options?.count ?? 240));
+    const page = options?.page && options.page > 1 ? options.page : 1;
+    const url = new URL(`${COMPSAPI_BASE_URL}/sold`);
+    url.searchParams.set("q", keyword.slice(0, 300));
+    url.searchParams.set("size", String(size));
+    if (page > 1) url.searchParams.set("page", String(page));
+    const site = COMPSAPI_SITES[options?.ebaySite ?? "ebay.com"];
+    if (site) url.searchParams.set("site", site);
+    const condition = options?.itemCondition?.toLowerCase();
+    if (condition && COMPSAPI_CONDITIONS.has(condition)) url.searchParams.set("condition", condition);
+    if (options?.soldSince) {
+      const since = new Date(options.soldSince);
+      const oldest = Date.now() - (COMPSAPI_MAX_HISTORY_DAYS - 1) * 24 * 60 * 60 * 1000;
+      if (Number.isFinite(since.getTime()) && since.getTime() > oldest) {
+        url.searchParams.set("start", since.toISOString().slice(0, 10));
+      }
+    }
+
+    const res = await fetch(url.toString(), {
+      headers: {
+        "X-API-Key": apiKey,
+        "User-Agent": "rsl-cards-backend/1.0",
+        Accept: "application/json",
+      },
+    });
+    const text = await res.text();
+
+    if (!res.ok) {
+      if (res.status === 429) {
+        if (/quota/i.test(text)) {
+          compsApiPausedUntil = nextUtcMonthStart();
+          console.warn(
+            `[SoldCompsService] CompsAPI monthly quota used up; skipping it until ${new Date(compsApiPausedUntil).toISOString()}`,
+          );
+        } else {
+          const retryAfter = Number(res.headers.get("Retry-After"));
+          compsApiPausedUntil = Date.now() + (Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 60) * 1000;
+        }
+      } else if (res.status === 401 || res.status === 403) {
+        // A bad or revoked key: don't send every lookup to it for the next hour.
+        compsApiPausedUntil = Date.now() + 60 * 60 * 1000;
+      }
+      throw new Error(`CompsAPI failed (${res.status}): ${text.slice(0, 300)}`);
+    }
+
+    let body: any;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new Error(`CompsAPI returned non-JSON: ${text.slice(0, 200)}`);
+    }
+    if (body?.ok === false) {
+      throw new Error(`CompsAPI error: ${body.error ?? "unknown"}`);
+    }
+
+    const rows: any[] = Array.isArray(body?.items) ? body.items : [];
+    const items = rows
+      .map(compsApiRowToItem)
+      .filter((item): item is SoldCompsItem => item !== null)
+      .sort(newestFirst);
+    const hasNextPage = body?.next_page === true;
+
+    return {
+      keyword,
+      // CompsAPI gives no total; this is a lower bound that keeps paging going while next_page is set.
+      totalItems: (page - 1) * size + rows.length + (hasNextPage ? 1 : 0),
+      hasNextPage,
+      items,
+      provider: "compsapi",
+    };
+  }
+
+  private async fetchFromSoldComps(
+    apiKey: string,
+    keyword: string,
+    options?: SoldItemsOptions,
+  ): Promise<SoldCompsResponse> {
+    const url = new URL(`${this.baseUrl}/scrape`);
+    url.searchParams.set("keyword", keyword);
+    url.searchParams.set("count", String(options?.count ?? 240));
+    if (options?.page) {
+      url.searchParams.set("page", String(options.page));
+    }
+    if (options?.offset) {
+      url.searchParams.set("offset", String(options.offset));
+    }
+    url.searchParams.set("ebaySite", options?.ebaySite ?? "ebay.com");
+    url.searchParams.set("sortOrder", options?.sortOrder ?? "endedRecently");
+    url.searchParams.set("itemCondition", options?.itemCondition ?? "any");
+
+    const res = await fetch(url.toString(), {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+    });
+
+    if (!res.ok) {
+      const text = await res.text();
+      if (res.status === 429) {
+        const reset = quotaResetTime(text);
+        if (reset) {
+          quotaPausedUntil = reset;
+          console.warn(`[SoldCompsService] Monthly quota used up; pausing lookups until ${new Date(reset).toISOString()}`);
+        }
+      }
+      throw new Error(`SoldComps API failed (${res.status}): ${text}`);
+    }
+
+    const data = (await res.json()) as SoldCompsResponse;
+    return { ...data, provider: "sold-comps" };
   }
 
   /**
@@ -190,7 +367,12 @@ export class SoldCompsService {
           ebaySite: options?.ebaySite,
           sortOrder: options?.sortOrder ?? "endedRecently",
           itemCondition: options?.itemCondition,
+          soldSince: options?.minSoldAt ?? null,
         });
+        // sold-comps.com pages run newest-first, so the first already-stored sale means every
+        // later one is stored too. CompsAPI makes no such promise (its date window does the
+        // filtering), so older rows there are skipped one by one instead.
+        const newestFirstPages = resp.provider !== "compsapi";
 
         if (!firstPageResponse) {
           firstPageResponse = resp;
@@ -207,6 +389,7 @@ export class SoldCompsService {
             const itemTime = new Date(item.endedAt).getTime();
             // If item was sold at or before minSoldAt (our latest DB record timestamp), stop fetching!
             if (itemTime <= minTimestamp) {
+              if (!newestFirstPages) continue;
               console.log(
                 `[SoldCompsService] ⏱️ Reached previously stored sold record (${item.endedAt} <= ${options?.minSoldAt}). Stopping delta fetch on page ${currentPage}.`
               );
@@ -231,11 +414,16 @@ export class SoldCompsService {
       }
     }
 
+    // Callers treat items[0] as the latest sale.
+    accumulatedItems.sort(newestFirst);
+    const isCompsApi = firstPageResponse?.provider === "compsapi";
+
     return {
       keyword,
-      totalItems: firstPageResponse?.totalItems || accumulatedItems.length,
+      totalItems: isCompsApi ? accumulatedItems.length : firstPageResponse?.totalItems || accumulatedItems.length,
       hasNextPage: false,
       items: accumulatedItems,
+      provider: firstPageResponse?.provider,
     };
   }
 }
