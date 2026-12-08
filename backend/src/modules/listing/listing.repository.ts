@@ -5,9 +5,13 @@ import { createHash } from "node:crypto";
 import type { EbayService } from "./ebay.service.js";
 import type { SoldCompsService } from "./sold-comps.service.js";
 import type { MyslabsService, MyslabsItem } from "./myslabs.service.js";
-import { normalizeCompsGradeKey, soldSearchBaseQuery } from "./comps-query.util.js";
+import { GRADING_COMPANY_PATTERN, normalizeCompsGradeKey, soldSearchBaseQuery } from "./comps-query.util.js";
 
 const t500 = (s?: string | null) => s && s.length > 500 ? s.slice(0, 500) : (s || null);
+
+// A raw card's title names no grading company and no slab. Every grade shares one search now,
+// so slabs from any grading company reach the raw filter.
+const RAW_EXCLUDE_GRADED = new RegExp(`\\b(${GRADING_COMPANY_PATTERN})\\b|\\b(Slab|Slabbed|Graded)\\b`, "i");
 
 export class ListingRepository {
 
@@ -300,7 +304,7 @@ export class ListingRepository {
     // (grade terms removed) with no per-grade delta, so the raw, PSA 10, PSA 9 … requests for the same
     // card all hit the same cached fetch. matchesGrade below sorts the sales into this grade, and the
     // content_hash on insert skips sales already stored.
-    const soldBaseQuery = soldSearchBaseQuery(queryForSold);
+    const soldBaseQuery = soldSearchBaseQuery(queryForSold, gradeKey);
 
     console.log(`\n======================================================`);
     console.log(`[COMPS] 📡 Fetching LIVE comps for eBay...`);
@@ -342,7 +346,7 @@ export class ListingRepository {
     const matchesGrade = (title?: string | null, targetGrade?: string): boolean => {
       if (!title) return false;
       if (!targetGrade || targetGrade === "RAW") {
-        return !/\b(PSA|BGS|SGC|CGC|CSG|TAG|HGA|GMA|KSA|WCG)\b|\b(Slab|Slabbed|Graded)\b/i.test(title);
+        return !RAW_EXCLUDE_GRADED.test(title);
       }
 
       const escapedGrade = targetGrade.replace('.', '\\.');
@@ -758,7 +762,7 @@ export class ListingRepository {
     const matchesGradeMySlabs = (title?: string | null, targetGrade?: string): boolean => {
       if (!title) return false;
       if (!targetGrade || targetGrade === "RAW") {
-        return !/\b(PSA|BGS|SGC|CGC|CSG|TAG|HGA|GMA|KSA|WCG)\b|\b(Slab|Slabbed|Graded)\b/i.test(title);
+        return !RAW_EXCLUDE_GRADED.test(title);
       }
       const escapedGrade = targetGrade.replace('.', '\\.');
       if (targetGrade === "10") {

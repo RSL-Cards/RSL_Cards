@@ -65,8 +65,16 @@ export function normalizeCompsGradeKey(
   return parseGradeParts({ grade_key, grade_company, grade_value }).selectedGrade;
 }
 
-const GRADERS = "PSA|BGS|SGC|CGC|CSG|TAG|HGA|GMA|KSA|WCG";
-const TRAILING_GRADE = new RegExp(`\\s+(?:${GRADERS})\\s*\\d+(?:\\.\\d+)?\\s*$`, "i");
+/**
+ * Grading companies as they appear in card titles and in the app's searches ("HGC 10",
+ * "Arena Club 9.5"). Words that also mean something on raw cards (ACE, MNT, Beckett) are left out.
+ */
+const GRADING_COMPANIES = [
+  "PSA", "BGS", "BVG", "SGC", "CGC", "CSG", "TAG", "HGA", "HGC", "GMA", "KSA", "WCG", "ISA", "AGS", "PGI",
+  "Arena Club",
+];
+export const GRADING_COMPANY_PATTERN = GRADING_COMPANIES.map((c) => c.replace(/\s+/g, "\\s+")).join("|");
+const TRAILING_GRADE = new RegExp(`\\s+(?:${GRADING_COMPANY_PATTERN})\\s*\\d+(?:\\.\\d+)?\\s*$`, "i");
 
 /**
  * The card part of a comps search, without its grade terms. The app asks for each grade
@@ -74,13 +82,19 @@ const TRAILING_GRADE = new RegExp(`\\s+(?:${GRADERS})\\s*\\d+(?:\\.\\d+)?\\s*$`,
  * base search instead lets every grade share a single cached fetch; the sales are then sorted
  * into grades from their titles. One card costs a few provider requests instead of a few per grade.
  */
-export function soldSearchBaseQuery(query: string): string {
-  const base = query
+export function soldSearchBaseQuery(query: string, gradeKey?: string | null): string {
+  let base = query
     .replace(/(^|\s)-\S+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .replace(TRAILING_GRADE, "")
     .trim();
+  // A company missing from the list: the search ends in "<ONE ALL-CAPS WORD> <the requested grade>".
+  if (gradeKey && /^\d+(?:\.\d+)?$/.test(gradeKey)) {
+    const grade = gradeKey.replace(".", "\\.");
+    const m = base.match(new RegExp(`^(.*\\S)\\s+[A-Z]{2,5}\\s+${grade}$`));
+    if (m) base = m[1].trim();
+  }
   return base || query.trim();
 }
 

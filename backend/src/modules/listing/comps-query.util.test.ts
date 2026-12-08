@@ -21,6 +21,31 @@ describe("soldSearchBaseQuery", () => {
     expect(soldSearchBaseQuery("Ohtani PSA Card 2018")).toBe("Ohtani PSA Card 2018");
   });
 
+  test("strips grading companies beyond PSA, as the app sends them", () => {
+    // Searches from a real scan (Dec 8): each grade must reduce to the raw search for the card.
+    const zion = "Zion Williamson 2019 National Treasures Collegiate Notable Nicknames";
+    for (const g of ["5", "6", "7", "8", "9.5"]) {
+      expect(soldSearchBaseQuery(`${zion} Arena Club ${g}`, g)).toBe(zion);
+    }
+    const mahomes = "Patrick Mahomes II 2024 Panini Prizm Lazer Prizm #138";
+    for (const g of ["5", "6", "7", "8", "9.5", "10"]) {
+      expect(soldSearchBaseQuery(`${mahomes} HGC ${g}`, g)).toBe(mahomes);
+    }
+  });
+
+  test("an unlisted all-caps company is stripped only before the requested grade", () => {
+    expect(soldSearchBaseQuery("LeBron James 2003 Topps Chrome #111 XYZ 9", "9")).toBe(
+      "LeBron James 2003 Topps Chrome #111",
+    );
+    // Not the requested grade, or not an all-caps word: left alone.
+    expect(soldSearchBaseQuery("LeBron James 2003 Topps Chrome #111 XYZ 9", "10")).toBe(
+      "LeBron James 2003 Topps Chrome #111 XYZ 9",
+    );
+    expect(soldSearchBaseQuery("Ken Griffey Jr 1989 Upper Deck Star 1", "1")).toBe(
+      "Ken Griffey Jr 1989 Upper Deck Star 1",
+    );
+  });
+
   test("never returns an empty search", () => {
     expect(soldSearchBaseQuery("-psa -bgs")).toBe("-psa -bgs");
   });
