@@ -35,7 +35,18 @@ export class RedisStack extends cdk.Stack {
       cacheSubnetGroupName: `rsl-redis-subnet-group-${environmentName}`,
     });
 
-    // 2. Create ElastiCache Redis Cluster
+    // 2. Parameter group: BullMQ needs maxmemory-policy "noeviction". The default
+    //    (volatile-lru) lets Redis delete queued jobs when memory runs low, so they
+    //    vanish without an error; with noeviction Redis rejects new writes instead.
+    const parameterGroup = new elasticache.CfnParameterGroup(this, 'RedisParameterGroup', {
+      cacheParameterGroupFamily: 'redis7',
+      description: `RSL Redis ${environmentName}: noeviction for BullMQ job queues`,
+      properties: {
+        'maxmemory-policy': 'noeviction',
+      },
+    });
+
+    // 3. Create ElastiCache Redis Cluster
     this.cacheCluster = new elasticache.CfnCacheCluster(this, 'RedisCacheCluster', {
       clusterName: `rsl-redis-${environmentName}`,
       engine: 'redis',
@@ -44,12 +55,13 @@ export class RedisStack extends cdk.Stack {
       numCacheNodes: 1,
       cacheSubnetGroupName: subnetGroup.cacheSubnetGroupName,
       vpcSecurityGroupIds: [securityGroup.securityGroupId],
+      cacheParameterGroupName: parameterGroup.ref,
       autoMinorVersionUpgrade: true,
     });
 
     this.cacheCluster.addDependsOn(subnetGroup);
 
-    // 3. Store Redis Endpoint URL in SSM Parameter Store
+    // 4. Store Redis Endpoint URL in SSM Parameter Store
     // Format: redis://host:6379
     const redisEndpoint = `redis://${this.cacheCluster.attrRedisEndpointAddress}:${this.cacheCluster.attrRedisEndpointPort}`;
 
