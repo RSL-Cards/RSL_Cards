@@ -1,0 +1,32 @@
+# RSL Cards
+
+> RSL Cards is the operating system for card dealers: a mobile app and web dashboard that sports card and TCG dealers use to record purchases, sales, and expenses, keep track of inventory and recorded costs, and review sales, expenses, and profit reports.
+
+Key facts:
+
+- Audience: dealers working with sports cards and TCG (trading card games).
+- Products: the RSL Cards mobile app (iOS and Android) and the RSL Cards web dashboard (https://app.rslcards.com). One approved RSL account works across both.
+- Mobile app: record purchases, sales, and expenses (such as table or show fees, shipping, and supplies); check inventory, recorded costs, and card history; review performance views and daily show logs; a card scanner helps with card entry.
+- Web dashboard: review inventory, purchases, sales, and expenses in one workspace, with revenue, cost of cards sold, recorded expenses, net profit, and profit margin over daily, weekly, monthly, or custom reporting periods. Purchases and sales recorded on mobile flow into the web reports.
+- Ask RSL: ask questions about your business from mobile or web, for example "How many cards do I have?" or "What was my profit for this show?"
+- Access: RSL is welcoming dealers in stages. Dealers anywhere can request access at https://rslcards.com/request-access; approved dealers receive an email invitation to finish setting up their account. An approved RSL account is required to use the app.
+- Company: rooted in Kansas City, built for card dealers everywhere. Support: support@rslcards.com.
+- Pricing is not published on the website.
+
+## Product
+
+- [Home](https://rslcards.com/): Overview of RSL Cards and how mobile and web connect
+- [Mobile App](https://rslcards.com/mobile-app): Recording deals, expenses, inventory, and the card scanner on your phone
+- [Web App](https://rslcards.com/web-app): The web dashboard for reports, profit, and inventory review
+- [Request Access](https://rslcards.com/request-access): How dealers request an RSL account
+
+## Help
+
+- [Support and FAQ](https://rslcards.com/support): Answers about access, accounts, expenses, and reports, plus contact options
+- [About Us](https://rslcards.com/about): Who builds RSL and why, starting in Kansas City
+
+## Optional
+
+- [Full text for LLMs](https://rslcards.com/llms-full.txt): The site's product copy and FAQ in one plain-text file
+- [Privacy Policy](https://rslcards.com/privacy-policy)
+- [Terms & Conditions](https://rslcards.com/terms&conditions)

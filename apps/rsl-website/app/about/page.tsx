@@ -1,15 +1,19 @@
 import type { Metadata } from 'next'
+import JsonLd from '@/components/shared/JsonLd'
+import { breadcrumbJsonLd, pageMetadata } from '@/components/shared/seo'
 import Image from 'next/image'
 import Header from '@/components/layout/Header'
 import Footer from '@/components/layout/Footer'
 import { Section, SectionHeading } from '@/components/shared/Section'
 import ClosingCta from '@/components/shared/ClosingCta'
 
-export const metadata: Metadata = {
-  title: 'About Us - RSL Cards',
+export const metadata: Metadata = pageMetadata({
+  title: 'About RSL Cards: Rooted in Kansas City',
   description:
-    'RSL brings inventory, transactions, expenses, and reporting together for card dealers. Starting in Kansas City.',
-}
+    'RSL brings inventory, transactions, expenses, and reporting together for sports card and TCG dealers. Starting in Kansas City.',
+  path: '/about',
+  absoluteTitle: true,
+})
 
 // Role descriptions must be confirmed with the team before publishing.
 const team = [
@@ -36,6 +40,7 @@ const team = [
 export default function AboutPage() {
   return (
     <main className="min-h-screen bg-ink text-white">
+      <JsonLd data={breadcrumbJsonLd([{ name: 'About Us', path: '/about' }])} />
       <Header />
 
       <section className="surface-grid border-b border-line pt-24 sm:pt-28">
@@ -69,7 +74,7 @@ export default function AboutPage() {
           {team.map((member) => (
             <div key={member.name} className="border border-white/10 bg-panel p-6">
               <div className="h-28 w-28 overflow-hidden rounded-full border border-white/10">
-                <Image src={member.image} alt={member.name} width={112} height={112} className="h-full w-full object-cover" />
+                <Image src={member.image} alt={`${member.name}, RSL Cards team`} width={112} height={112} className="h-full w-full object-cover" />
               </div>
               <h3 className="mt-5 text-xl font-black text-white">{member.name}</h3>
               <div className="mt-1 text-xs font-bold uppercase tracking-widest text-rslRed">{member.role}</div>
@@ -79,7 +84,7 @@ export default function AboutPage() {
         </div>
       </Section>
 
-      <ClosingCta title="Get a clearer view of your card business."body="Request access and bring your inventory, transactions, and reporting together." />
+      <ClosingCta title="Get a clearer view of your card business." body="Request access and bring your inventory, transactions, and reporting together." />
 
       <Footer />
     </main>

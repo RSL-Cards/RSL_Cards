@@ -1,56 +1,26 @@
 import type { Metadata } from 'next'
-import { ChevronDown, Mail } from 'lucide-react'
+import { Mail } from 'lucide-react'
 import Header from '@/components/layout/Header'
 import Footer from '@/components/layout/Footer'
 import { Section, SectionHeading } from '@/components/shared/Section'
-import { OFFLINE_CAPTURE_VERIFIED, SUPPORT_EMAIL } from '@/components/shared/site'
+import { SUPPORT_EMAIL } from '@/components/shared/site'
+import FaqList from '@/components/shared/FaqList'
+import JsonLd from '@/components/shared/JsonLd'
+import { supportFaqs } from '@/components/shared/faqs'
+import { breadcrumbJsonLd, faqPageJsonLd, pageMetadata } from '@/components/shared/seo'
 import SupportForm from './SupportForm'
 
-export const metadata: Metadata = {
-  title: 'Support - RSL Cards',
-  description: 'Answers to common RSL questions, and how to reach the RSL team.',
-}
-
-const faqs = [
-  {
-    question: 'How do I get access?',
-    answer:
-      "Submit a request with your name, email, and dealer type. We review requests as we bring dealers onto RSL. If approved, you'll receive an invitation to finish setting up your account.",
-  },
-  {
-    question: 'Do I need separate accounts for mobile and web?',
-    answer: 'No. Your approved RSL account works across both.',
-  },
-  {
-    question: 'Can I request access outside Kansas City?',
-    answer: 'Yes. Dealers anywhere can request access. Kansas City is our starting community, not an access restriction.',
-  },
-  {
-    question: 'Is RSL for sports cards or TCG?',
-    answer: 'RSL is built for dealers working with sports cards and TCG.',
-  },
-  {
-    question: 'Can I record expenses?',
-    answer: 'Yes. Record expenses such as show fees, shipping, and supplies to include recorded costs in your profit reporting.',
-  },
-  {
-    question: 'Does the mobile app include reports?',
-    answer: 'Yes. Mobile provides performance views and daily logs. The web app offers a more expansive layout for financial review.',
-  },
-  ...(OFFLINE_CAPTURE_VERIFIED
-    ? [
-        {
-          question: 'Can I use RSL without internet?',
-          answer:
-            'You can preload inventory and record purchases offline. Full card identification may require a connection.',
-        },
-      ]
-    : []),
-]
+export const metadata: Metadata = pageMetadata({
+  title: 'Support & FAQ',
+  description:
+    'Answers to common RSL Cards questions about access, accounts, mobile and web, expenses, and reports, plus how to reach the RSL team.',
+  path: '/support',
+})
 
 export default function SupportPage() {
   return (
     <main className="min-h-screen bg-ink text-white">
+      <JsonLd data={[faqPageJsonLd(supportFaqs, '/support'), breadcrumbJsonLd([{ name: 'Support', path: '/support' }])]} />
       <Header />
 
       <section className="surface-grid border-b border-line pt-24 sm:pt-28">
@@ -75,17 +45,7 @@ export default function SupportPage() {
 
       <Section>
         <SectionHeading title="Frequently asked questions" />
-        <div className="mt-8 max-w-3xl divide-y divide-white/10 border-y border-white/10">
-          {faqs.map((faq) => (
-            <details key={faq.question} className="group">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-base font-bold text-white focus-visible:outline-2 focus-visible:outline-white sm:text-lg [&::-webkit-details-marker]:hidden">
-                {faq.question}
-                <ChevronDown className="h-5 w-5 shrink-0 text-neutral-400 transition-transform group-open:rotate-180" />
-              </summary>
-              <p className="pb-5 leading-relaxed text-neutral-300">{faq.answer}</p>
-            </details>
-          ))}
-        </div>
+        <FaqList faqs={supportFaqs} />
       </Section>
 
       <Section className="bg-black">
