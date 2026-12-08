@@ -454,31 +454,50 @@ export const initWorker = () => {
           const matches = spikeInventory.rows as any[];
           logger.info(`[WORKER] Found ${matches.length} dealers with +10% price spike on variant ${variant_id}`);
 
-          if (matches.length > 0) {
-            const { emailService } = await import("./modules/email/index.js");
-            
-            for (const match of matches) {
-              const prefs = match.notification_preferences?.priceSpikes || { push: true, email: true };
-              
-              const title = `Price Spike Alert: ${item.player_name}`;
-              const body = `Great news! Your ${item.year} ${item.player_name} ${item.set_name} (${item.variant_name}) ${normalizedGradeKey === "RAW" ? "RAW" : item.grade_key || normalizedGradeKey} has seen a price spike.\n\nYour Cost Basis: $${Number(match.cost_basis).toFixed(2)}\nCurrent Market Value: $${currentMarketValue.toFixed(2)}`;
-              
-              if (prefs.push) {
-                await sseService.publish(match.user_id, {
-                  type: "INFO",
-                  title: title,
-                  message: body,
-                  timestamp: new Date().toISOString()
-                });
-              }
+          // One alert per dealer for this card, even if they hold several copies. A failed send is
+          // logged and skipped: throwing would retry the job and re-send alerts that already went out.
+          const byDealer = new Map<string, any[]>();
+          for (const match of matches) {
+            const list = byDealer.get(match.user_id) ?? [];
+            list.push(match);
+            byDealer.set(match.user_id, list);
+          }
 
-              if (prefs.email) {
-                await emailService.sendNotificationAlert(match.user_email, {
-                  alertTitle: title,
-                  alertBody: body,
-                  actionUrl: `https://app.rslcards.com/inventory?search=${encodeURIComponent(item.player_name)}`,
-                  actionText: "View Inventory"
-                });
+          if (byDealer.size > 0) {
+            const { emailService } = await import("./modules/email/index.js");
+            const gradeLabel = normalizedGradeKey === "RAW" ? "RAW" : item.grade_key || normalizedGradeKey;
+
+            for (const [userId, copies] of byDealer) {
+              const prefs = copies[0].notification_preferences?.priceSpikes || { push: true, email: true };
+              const costs = copies.map((c) => Number(c.cost_basis)).sort((a, b) => a - b);
+              const costLine =
+                costs.length === 1
+                  ? `Your Cost Basis: $${costs[0].toFixed(2)}`
+                  : `Your Cost Basis: $${costs[0].toFixed(2)} to $${costs[costs.length - 1].toFixed(2)} (${costs.length} copies)`;
+
+              const title = `Price Spike Alert: ${item.player_name}`;
+              const body = `Great news! Your ${item.year} ${item.player_name} ${item.set_name} (${item.variant_name}) ${gradeLabel} has seen a price spike.\n\n${costLine}\nCurrent Market Value: $${currentMarketValue.toFixed(2)}`;
+
+              try {
+                if (prefs.push) {
+                  await sseService.publish(userId, {
+                    type: "INFO",
+                    title: title,
+                    message: body,
+                    timestamp: new Date().toISOString()
+                  });
+                }
+
+                if (prefs.email && copies[0].user_email) {
+                  await emailService.sendNotificationAlert(copies[0].user_email, {
+                    alertTitle: title,
+                    alertBody: body,
+                    actionUrl: `https://app.rslcards.com/inventory?search=${encodeURIComponent(item.player_name)}`,
+                    actionText: "View Inventory"
+                  });
+                }
+              } catch (err: any) {
+                logger.error(`[WORKER] check_price_spikes: alert for dealer ${userId} on variant ${variant_id} failed: ${err.message}`);
               }
             }
           }
@@ -589,42 +608,73 @@ export const initWorker = () => {
             JOIN players p ON p.id = c.player_id
             WHERE i.listing_status IN ('unlisted', 'listed')
               AND i.added_at < now() - interval '60 days'
+            ORDER BY i.user_id, i.added_at
           `);
 
           const matches = agingInventory.rows as any[];
           logger.info(`[WORKER] Found ${matches.length} aging inventory items (> 60 days)`);
 
-          if (matches.length > 0) {
-            const { emailService } = await import("./modules/email/index.js");
-            
-            for (const match of matches) {
-              const prefs = match.notification_preferences?.inventoryAging || { push: false, email: true };
-              if (!prefs.push && !prefs.email) continue;
-              
-              const title = `Aging Inventory Alert`;
-              const body = `Your ${match.year} ${match.player_name} ${match.set_name} (${match.variant_name}) has been sitting in your inventory for over 60 days.\n\nConsider running a sale or updating the price.`;
-              
+          // One alert per dealer listing their aging cards, instead of one per card. Sending a
+          // separate email per card ran past the email provider's rate limit, failed the whole
+          // job, and BullMQ's retries then re-sent every alert that had already gone out.
+          const byDealer = new Map<string, any[]>();
+          for (const match of matches) {
+            const list = byDealer.get(match.user_id) ?? [];
+            list.push(match);
+            byDealer.set(match.user_id, list);
+          }
+
+          const { emailService } = await import("./modules/email/index.js");
+          const MAX_CARDS_LISTED = 20;
+          let alerted = 0;
+          let failed = 0;
+
+          for (const [userId, cards] of byDealer) {
+            const prefs = cards[0].notification_preferences?.inventoryAging || { push: false, email: true };
+            if (!prefs.push && !prefs.email) continue;
+
+            const count = cards.length;
+            const title = count === 1 ? "Aging Inventory Alert" : `Aging Inventory Alert: ${count} cards`;
+            const lines = cards
+              .slice(0, MAX_CARDS_LISTED)
+              .map((c) => `• ${[c.year, c.player_name, c.set_name].filter(Boolean).join(" ")}${c.variant_name ? ` (${c.variant_name})` : ""}`);
+            if (count > MAX_CARDS_LISTED) lines.push(`…and ${count - MAX_CARDS_LISTED} more`);
+            const intro =
+              count === 1
+                ? "This card has been sitting in your inventory for over 60 days:"
+                : `These ${count} cards have been sitting in your inventory for over 60 days:`;
+            const body = `${intro}\n\n${lines.join("\n")}\n\nConsider running a sale or updating the price.`;
+
+            // A failure for one dealer is logged and skipped so it can't fail (and re-send) the rest.
+            try {
               if (prefs.push) {
-                await sseService.publish(match.user_id, {
+                await sseService.publish(userId, {
                   type: "INFO",
-                  title: title,
+                  title,
                   message: body,
-                  timestamp: new Date().toISOString()
+                  timestamp: new Date().toISOString(),
                 });
               }
 
-              if (prefs.email) {
-                await emailService.sendNotificationAlert(match.user_email, {
+              if (prefs.email && cards[0].user_email) {
+                await emailService.sendNotificationAlert(cards[0].user_email, {
                   alertTitle: title,
                   alertBody: body,
-                  actionUrl: `https://app.rslcards.com/inventory?search=${encodeURIComponent(match.player_name)}`,
-                  actionText: "Manage Inventory"
+                  actionUrl: count === 1
+                    ? `https://app.rslcards.com/inventory?search=${encodeURIComponent(cards[0].player_name)}`
+                    : "https://app.rslcards.com/inventory",
+                  actionText: "Manage Inventory",
                 });
               }
+              alerted++;
+            } catch (err: any) {
+              failed++;
+              logger.error(`[WORKER] check_inventory_aging: alert for dealer ${userId} failed: ${err.message}`);
             }
           }
 
-          return { success: true, processed: matches.length };
+          logger.info(`[WORKER] check_inventory_aging: alerted ${alerted} dealers, ${failed} failed`);
+          return { success: true, processed: matches.length, dealersAlerted: alerted, dealersFailed: failed };
         } catch (error: any) {
           logger.error(`[WORKER] Error in check_inventory_aging: ${error.message}`);
           throw error;
@@ -635,7 +685,7 @@ export const initWorker = () => {
         logger.info(`[WORKER] Running send_weekly_performance_report cron job`);
         try {
           const dealers = await db.execute(sql`
-            SELECT u.id as user_id, u.email as user_email, u.name as user_name, dp.notification_preferences
+            SELECT u.id as user_id, u.email as user_email, dp.display_name as user_name, dp.notification_preferences
             FROM users u
             JOIN dealer_profiles dp ON dp.user_id = u.id
           `);
@@ -648,6 +698,7 @@ export const initWorker = () => {
           const notifRepository = new NotificationRepository();
 
           let sentCount = 0;
+          let failedCount = 0;
 
           for (const dealer of rows) {
             const prefs = dealer.notification_preferences?.weeklyPerformanceReport ?? { push: true, email: true };
@@ -693,29 +744,38 @@ export const initWorker = () => {
               `• New Cards Added: ${newCardsAdded}\n\n` +
               `View detailed analytics on your RSL Dashboard.`;
 
-            if (isPushEnabled) {
-              await notifRepository.sendNotification(dealer.user_id, title, body, "system", {});
-              await sseService.publish(dealer.user_id, {
-                type: "INFO",
-                title,
-                message: body,
-                timestamp: new Date().toISOString(),
-              });
-            }
+            // A failure for one dealer is logged and skipped: throwing would retry the whole job
+            // and send the report again to every dealer who already got it.
+            try {
+              if (isPushEnabled) {
+                await notifRepository.sendNotification(dealer.user_id, title, body, "system", {});
+                await sseService.publish(dealer.user_id, {
+                  type: "INFO",
+                  title,
+                  message: body,
+                  timestamp: new Date().toISOString(),
+                });
+              }
 
-            if (isEmailEnabled && dealer.user_email) {
-              await emailService.sendNotificationAlert(dealer.user_email, {
-                alertTitle: title,
-                alertBody: body,
-                actionUrl: "https://app.rslcards.com/reports",
-                actionText: "View Performance Analytics",
-              });
-            }
+              if (isEmailEnabled && dealer.user_email) {
+                await emailService.sendNotificationAlert(dealer.user_email, {
+                  displayName: dealer.user_name,
+                  alertTitle: title,
+                  alertBody: body,
+                  actionUrl: "https://app.rslcards.com/reports",
+                  actionText: "View Performance Analytics",
+                });
+              }
 
-            sentCount++;
+              sentCount++;
+            } catch (err: any) {
+              failedCount++;
+              logger.error(`[WORKER] send_weekly_performance_report: report for dealer ${dealer.user_id} failed: ${err.message}`);
+            }
           }
 
-          return { success: true, processed: sentCount };
+          logger.info(`[WORKER] send_weekly_performance_report: sent ${sentCount}, failed ${failedCount}`);
+          return { success: true, processed: sentCount, failed: failedCount };
         } catch (error: any) {
           logger.error(`[WORKER] Error in send_weekly_performance_report: ${error.message}`);
           throw error;

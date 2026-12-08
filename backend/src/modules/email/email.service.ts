@@ -27,6 +27,25 @@ type ResendResponse = {
   message?: string;
   error?: string;
 };
+
+// Resend accepts at most 10 requests per second per account. Background jobs can
+// send many alerts in a row, so every send from this process is spaced at least
+// MIN_SEND_INTERVAL_MS apart (5 per second), shared by all EmailService instances.
+const MIN_SEND_INTERVAL_MS = 200;
+const RATE_LIMIT_RETRY_FALLBACK_MS = 1000;
+let nextSendAt = 0;
+
+async function waitForSendSlot() {
+  const now = Date.now();
+  const slot = Math.max(now, nextSendAt);
+  nextSendAt = slot + MIN_SEND_INTERVAL_MS;
+  if (slot > now) await new Promise((resolve) => setTimeout(resolve, slot - now));
+}
+
+function retryAfterMs(response: Response) {
+  const seconds = Number(response.headers.get("retry-after"));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : RATE_LIMIT_RETRY_FALLBACK_MS;
+}
 export class EmailService {
   private readonly resendUrl = "https://api.resend.com/emails";
 
@@ -59,21 +78,31 @@ async sendEmail(input: SendEmailInput) {
   );
   console.log("📨 From:", this.from);
 
-  const response = await fetch(this.resendUrl, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${this.env.RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from: this.from,
-      to: Array.isArray(input.to) ? input.to : [input.to],
-      subject: input.subject,
-      html: input.html,
-      text: input.text,
-      reply_to: input.replyTo,
-    }),
-  });
+  const send = async () => {
+    await waitForSendSlot();
+    return fetch(this.resendUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.env.RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: this.from,
+        to: Array.isArray(input.to) ? input.to : [input.to],
+        subject: input.subject,
+        html: input.html,
+        text: input.text,
+        reply_to: input.replyTo,
+      }),
+    });
+  };
+
+  let response = await send();
+  if (response.status === 429) {
+    // Rate limited anyway (for example by another process): wait as told, then try once more.
+    await new Promise((resolve) => setTimeout(resolve, retryAfterMs(response)));
+    response = await send();
+  }
 
 const rawData: unknown = await response.json().catch(() => null);
 
