@@ -52,3 +52,6 @@ infra/**/*.d.ts
 dump.rdb
 *.ips
 scratch/
+
+# Stray Expo/EAS config from running eas init at the repo root (the app config lives in apps/dealer-app)
+/app.json
