@@ -1,4 +1,6 @@
 import type { Metadata } from 'next'
+import JsonLd from '@/components/shared/JsonLd'
+import { breadcrumbJsonLd, mobileApplicationJsonLd, pageMetadata } from '@/components/shared/seo'
 import Header from '@/components/layout/Header'
 import Footer from '@/components/layout/Footer'
 import { RequestAccessButton } from '@/components/shared/CtaButtons'
@@ -15,15 +17,17 @@ import {
   MOBILE_EXPENSE_SCREENSHOT,
 } from '@/components/shared/site'
 
-export const metadata: Metadata = {
-  title: 'Mobile App - RSL Cards',
+export const metadata: Metadata = pageMetadata({
+  title: 'Mobile App for Card Dealers',
   description:
-    'Record purchases, sales, and expenses, check your inventory, and review your numbers at a show or wherever the day takes you.',
-}
+    'Record purchases, sales, and expenses, check your inventory, and review your numbers at a card show or wherever the day takes you.',
+  path: '/mobile-app',
+})
 
 export default function MobileAppPage() {
   return (
     <main className="min-h-screen bg-ink text-white">
+      <JsonLd data={[mobileApplicationJsonLd(), breadcrumbJsonLd([{ name: 'Mobile App', path: '/mobile-app' }])]} />
       <Header />
 
       <section className="surface-grid border-b border-line pt-24 sm:pt-28">
@@ -41,7 +45,7 @@ export default function MobileAppPage() {
             </div>
           </div>
           <div className="flex justify-center">
-            <Screenshot file="mobile-home.png" src={MOBILE_APP_SCREENSHOT} alt="RSL mobile app home screen" device="phone" />
+            <Screenshot file="mobile-home.png" src={MOBILE_APP_SCREENSHOT} alt="RSL mobile app home screen" device="phone" preload />
           </div>
         </div>
       </section>

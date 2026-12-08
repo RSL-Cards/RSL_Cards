@@ -19,8 +19,9 @@ export const MOBILE_EXPENSE_SCREENSHOT =
 export const ASK_RSL_SCREENSHOT =
   'https://rsl-assets-prod-479474520808-us-east-1.s3.us-east-1.amazonaws.com/public/rsl-website/Dark+Inventory+Assistant+Chat.png'
 
-// Leave unset until the App Store listing URL is verified; the badge is hidden without it.
-export const APP_STORE_URL = process.env.NEXT_PUBLIC_APP_STORE_URL || ''
+// Live App Store listing (verified Dec 8, 2026). Override with NEXT_PUBLIC_APP_STORE_URL if it ever changes.
+export const APP_STORE_URL =
+  process.env.NEXT_PUBLIC_APP_STORE_URL || 'https://apps.apple.com/us/app/rsl-cards-sports-card-dealer/id6796585607'
 
 // Publication gates from the restructure report. Flip only after the workflow is verified.
 export const OFFLINE_CAPTURE_VERIFIED = false

@@ -15,7 +15,7 @@ export default function Loading() {
             width={204}
             height={55}
             className="h-12 w-auto object-contain drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)] animate-loader-pulse"
-            priority
+            preload
           />
         </div>
 

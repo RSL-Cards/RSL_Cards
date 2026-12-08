@@ -1,4 +1,6 @@
 import type { Metadata } from 'next'
+import JsonLd from '@/components/shared/JsonLd'
+import { breadcrumbJsonLd, pageMetadata, webApplicationJsonLd } from '@/components/shared/seo'
 import Header from '@/components/layout/Header'
 import Footer from '@/components/layout/Footer'
 import { CtaRow } from '@/components/shared/CtaButtons'
@@ -8,15 +10,17 @@ import AskRslSection from '@/components/shared/AskRslSection'
 import ClosingCta from '@/components/shared/ClosingCta'
 import { WEB_DASHBOARD_SCREENSHOT, WEB_REPORTS_SCREENSHOT } from '@/components/shared/site'
 
-export const metadata: Metadata = {
-  title: 'Web App - RSL Cards',
+export const metadata: Metadata = pageMetadata({
+  title: 'Web Dashboard for Card Dealers',
   description:
-    "Review your inventory, purchases, sales, and expenses in one connected workspace with RSL's web dashboard.",
-}
+    "Review your inventory, purchases, sales, expenses, and profit in one connected workspace with RSL's web dashboard for card dealers.",
+  path: '/web-app',
+})
 
 export default function WebAppPage() {
   return (
     <main className="min-h-screen bg-ink text-white">
+      <JsonLd data={[webApplicationJsonLd(), breadcrumbJsonLd([{ name: 'Web App', path: '/web-app' }])]} />
       <Header />
 
       <section className="surface-grid border-b border-line pt-24 sm:pt-28">
@@ -33,7 +37,7 @@ export default function WebAppPage() {
               <CtaRow />
             </div>
           </div>
-          <Screenshot file="web-dashboard.png" src={WEB_DASHBOARD_SCREENSHOT} alt="RSL web dashboard with representative financial activity" device="laptop" />
+          <Screenshot file="web-dashboard.png" src={WEB_DASHBOARD_SCREENSHOT} alt="RSL web dashboard with representative financial activity" device="laptop" preload />
         </div>
       </section>
 

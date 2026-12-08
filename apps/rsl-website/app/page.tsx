@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import Header from '@/components/layout/Header'
@@ -7,6 +8,10 @@ import { Section, SectionHeading } from '@/components/shared/Section'
 import Screenshot from '@/components/shared/Screenshot'
 import AskRslSection from '@/components/shared/AskRslSection'
 import ClosingCta from '@/components/shared/ClosingCta'
+import FaqList from '@/components/shared/FaqList'
+import JsonLd from '@/components/shared/JsonLd'
+import { productFaqs } from '@/components/shared/faqs'
+import { SITE_DEFINITION, faqPageJsonLd, pageMetadata, softwareApplicationJsonLd } from '@/components/shared/seo'
 import {
   WEB_DASHBOARD_SCREENSHOT,
   MOBILE_APP_SCREENSHOT,
@@ -14,6 +19,14 @@ import {
   WEB_REPORTS_SCREENSHOT,
   MOBILE_RECORD_SCREENSHOT,
 } from '@/components/shared/site'
+
+export const metadata: Metadata = pageMetadata({
+  title: 'RSL Cards - The Operating System for Card Dealers',
+  description:
+    'Record purchases, sales, and expenses as they happen. RSL keeps your card inventory and reports connected across mobile and web.',
+  path: '/',
+  absoluteTitle: true,
+})
 
 const workflow = [
   {
@@ -56,6 +69,7 @@ const ways = [
 export default function HomePage() {
   return (
     <main className="min-h-screen bg-ink text-white">
+      <JsonLd data={[softwareApplicationJsonLd(), faqPageJsonLd(productFaqs, '/')]} />
       <Header />
 
       {/* 1. Opening */}
@@ -77,7 +91,7 @@ export default function HomePage() {
             </p>
           </div>
           <div className="relative flex items-end justify-center">
-            <Screenshot file="hero-web-dashboard.png" src={WEB_DASHBOARD_SCREENSHOT} alt="RSL web dashboard with sample show activity" device="laptop" />
+            <Screenshot file="hero-web-dashboard.png" src={WEB_DASHBOARD_SCREENSHOT} alt="RSL web dashboard with sample show activity" device="laptop" preload />
             <Screenshot
               file="hero-mobile-home.png"
               src={MOBILE_APP_SCREENSHOT}
@@ -88,6 +102,19 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* What is RSL Cards: a plain definition for search and answer engines */}
+      <Section className="bg-black py-12! sm:py-16!">
+        <SectionHeading title="What is RSL Cards?">
+          <p>{SITE_DEFINITION}</p>
+          <p>
+            Use the <Link href="/mobile-app" className="font-bold text-white underline underline-offset-4 hover:text-rslRed">mobile app</Link>{' '}
+            at a show and the{' '}
+            <Link href="/web-app" className="font-bold text-white underline underline-offset-4 hover:text-rslRed">web dashboard</Link>{' '}
+            when you want a broader financial view. One approved account works across both.
+          </p>
+        </SectionHeading>
+      </Section>
 
       {/* 2. Connected workflow */}
       <Section>
@@ -145,7 +172,16 @@ export default function HomePage() {
         </Link>
       </Section>
 
-      {/* 6. Closing */}
+      {/* 6. Questions */}
+      <Section>
+        <SectionHeading title="Frequently asked questions" />
+        <FaqList faqs={productFaqs} />
+        <Link href="/support" className="mt-8 inline-flex items-center gap-2 font-bold text-white hover:text-rslRed">
+          More answers in Support <ArrowRight className="h-4 w-4" />
+        </Link>
+      </Section>
+
+      {/* 7. Closing */}
       <ClosingCta
         title="Get a clearer view of your card business."
         body="Request access to RSL and bring your inventory, transactions, and reporting together."

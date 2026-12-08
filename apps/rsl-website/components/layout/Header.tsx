@@ -21,7 +21,7 @@ export default function Header() {
             width={163}
             height={44}
             className="h-9 w-auto object-contain sm:h-11"
-            priority
+            preload
           />
         </Link>
 

@@ -1,15 +1,19 @@
 import Header from '@/components/layout/Header'
 import Footer from '@/components/layout/Footer'
 import { Metadata } from 'next'
+import JsonLd from '@/components/shared/JsonLd'
+import { breadcrumbJsonLd, pageMetadata } from '@/components/shared/seo'
 
-export const metadata: Metadata = {
-  title: 'Terms & Conditions - RSL Cards',
-  description: 'Terms and Conditions of Service for RSL Cards Dealer Mobile App and Web Dashboard.',
-}
+export const metadata: Metadata = pageMetadata({
+  title: 'Terms & Conditions',
+  description: 'Terms and Conditions of Service for the RSL Cards dealer mobile app and web dashboard.',
+  path: '/terms&conditions',
+})
 
 export default function TermsPage() {
   return (
     <main className="min-h-screen bg-[#0A0A0A] text-white">
+      <JsonLd data={breadcrumbJsonLd([{ name: 'Terms & Conditions', path: '/terms&conditions' }])} />
       <Header />
 
       <div className="pt-28 pb-20 px-5 lg:px-8 max-w-4xl mx-auto">

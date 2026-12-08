@@ -1,15 +1,20 @@
 import Header from '@/components/layout/Header'
 import Footer from '@/components/layout/Footer'
 import { Metadata } from 'next'
+import JsonLd from '@/components/shared/JsonLd'
+import { breadcrumbJsonLd, pageMetadata } from '@/components/shared/seo'
 
-export const metadata: Metadata = {
-  title: 'Privacy Policy - RSL Cards',
-  description: 'Privacy Policy detailing data collection, device permissions, and security across the RSL Cards Mobile App and Web Dashboard.',
-}
+export const metadata: Metadata = pageMetadata({
+  title: 'Privacy Policy',
+  description:
+    'How RSL Cards collects, uses, and protects data, including device permissions, across the RSL Cards mobile app and web dashboard.',
+  path: '/privacy-policy',
+})
 
 export default function PrivacyPolicyPage() {
   return (
     <main className="min-h-screen bg-[#0A0A0A] text-white">
+      <JsonLd data={breadcrumbJsonLd([{ name: 'Privacy Policy', path: '/privacy-policy' }])} />
       <Header />
 
       <div className="pt-28 pb-20 px-5 lg:px-8 max-w-4xl mx-auto">

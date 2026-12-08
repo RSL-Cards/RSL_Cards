@@ -1,0 +1,83 @@
+# RSL Cards: full product overview
+
+> RSL Cards is the operating system for card dealers: a mobile app and web dashboard that sports card and TCG dealers use to record purchases, sales, and expenses, keep track of inventory and recorded costs, and review sales, expenses, and profit reports.
+
+Website: https://rslcards.com
+Web dashboard login: https://app.rslcards.com/login
+Request access: https://rslcards.com/request-access
+Support: support@rslcards.com or https://rslcards.com/support
+
+This file collects the product copy published on rslcards.com. Pricing is not published on the website.
+
+## What RSL Cards does
+
+Your card business, connected. Record purchases, sales, and expenses as they happen. Keep your inventory and reports connected, so you spend less time sorting through records and more time understanding your business.
+
+From the table to the bigger picture:
+
+1. Record the deal on mobile.
+2. Keep track of your inventory and recorded costs.
+3. Review sales, expenses, and profit on the web.
+
+Your transaction flows into your web reports, giving you a clearer view of your business without rebuilding the day from handwritten notes.
+
+## Mobile app
+
+Source: https://rslcards.com/mobile-app
+
+The RSL Cards mobile app is available for iOS and Android. An approved RSL account is required to use the app.
+
+- Record purchases, sales, and expenses, check your inventory, and review your numbers at a show or wherever the day takes you.
+- Keep a record while the deal is fresh: record purchases and sales from your phone, and add expenses such as table fees, shipping, and supplies.
+- Know what you have with you: take a quick look at your inventory, check recorded costs, and review your card history without opening your laptop.
+- A card scanner is available to help with card entry.
+- Check your numbers without leaving the floor: review your performance and show logs on your phone, or ask RSL questions about your inventory and show profit.
+
+## Web dashboard
+
+Source: https://rslcards.com/web-app
+
+- See the full picture of your card business: review your inventory, purchases, sales, and expenses in one connected workspace.
+- Put your business numbers in context: review revenue, cost of cards sold, recorded expenses, net profit, and profit margin. Use daily, weekly, monthly, or custom reporting periods.
+- Spend less time piecing the show together: purchases and sales recorded on mobile flow into your web reports.
+- Pick up where you left off: use the same account on your phone and laptop. Check inventory on the go, then return to the web dashboard when you want a broader financial view.
+
+## Ask RSL
+
+Ask RSL questions about your business from either the mobile app or web dashboard. Examples:
+
+- "How many cards do I have?"
+- "What was my profit for this show?"
+
+## About RSL
+
+Source: https://rslcards.com/about
+
+After traveling to card shows across the country and listening to dealers, the RSL team kept hearing about the work that follows a busy show: turning handwritten purchases and sales into clear business records. RSL brings inventory, transactions, expenses, and reporting together across mobile and web. RSL is starting close to home in Kansas City, building relationships and using dealer feedback to help shape the product. Rooted in Kansas City. Built for card dealers everywhere.
+
+## Frequently asked questions
+
+Source: https://rslcards.com/support
+
+Q: How do I get access?
+A: Submit a request with your name, email, and dealer type. Requests are reviewed as dealers are brought onto RSL. If approved, you'll receive an invitation to finish setting up your account.
+
+Q: Do I need separate accounts for mobile and web?
+A: No. Your approved RSL account works across both.
+
+Q: Can I request access outside Kansas City?
+A: Yes. Dealers anywhere can request access. Kansas City is the starting community, not an access restriction.
+
+Q: Is RSL for sports cards or TCG?
+A: RSL is built for dealers working with sports cards and TCG.
+
+Q: Can I record expenses?
+A: Yes. Record expenses such as show fees, shipping, and supplies to include recorded costs in your profit reporting.
+
+Q: Does the mobile app include reports?
+A: Yes. Mobile provides performance views and daily logs. The web app offers a more expansive layout for financial review.
+
+## Legal
+
+- Privacy Policy: https://rslcards.com/privacy-policy
+- Terms & Conditions: https://rslcards.com/terms&conditions
