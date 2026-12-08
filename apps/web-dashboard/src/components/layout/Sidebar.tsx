@@ -73,10 +73,10 @@ export default function Sidebar({ mobileOpen = false, setMobileOpen }: SidebarPr
             <div className="flex-shrink-0">
               {!imgError ? (
                 <img 
-                  src={process.env.NEXT_PUBLIC_LOGO_URL || "/rsl-logo.jpeg"} 
-                  alt="RSL Cards" 
+                  src={collapsed && !mobileOpen ? "/rslicon-square.jpeg" : (process.env.NEXT_PUBLIC_LOGO_URL || "/rsl-logo.jpeg")}
+                  alt="RSL Cards"
                   onError={() => setImgError(true)}
-                  className={`object-contain ${collapsed && !mobileOpen ? 'w-8 h-auto' : 'h-9 w-auto'}`}
+                  className={`object-contain ${collapsed && !mobileOpen ? "h-9 w-9 rounded-lg" : "h-9 w-auto"}`}
                 />
               ) : (
                 <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#E8001C] via-red-700 to-black shadow-md ring-1 ring-[#E8001C]/30">

@@ -18,7 +18,7 @@ export default function Header() {
           <Image
             src="/rsl-logo.jpeg"
             alt="RSL Cards"
-            width={120}
+            width={163}
             height={44}
             className="h-9 w-auto object-contain sm:h-11"
             priority

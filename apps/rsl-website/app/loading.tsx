@@ -12,7 +12,7 @@ export default function Loading() {
           <Image
             src="/rsl-logo.jpeg"
             alt="RSL Cards"
-            width={160}
+            width={204}
             height={55}
             className="h-12 w-auto object-contain drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)] animate-loader-pulse"
             priority
