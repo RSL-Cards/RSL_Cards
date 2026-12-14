@@ -39,7 +39,7 @@ export default function TermsPage() {
               Acceptance of Terms
             </h2>
             <p>
-              Welcome to RSL Cards. These Terms &amp; Conditions (&quot;Terms&quot;) govern your access to and use of the RSL Cards software ecosystem, including the <strong className="text-white">RSL Cards Mobile App</strong>, <strong className="text-white">RSL Cards Web</strong>, and all related APIs, features, and services (collectively, the &quot;Services&quot;).
+              Welcome to RSL Cards, a service of <strong className="text-white">Reddy Sherrer Lane LLC</strong> (&quot;RSL Cards&quot;, &quot;we&quot;, &quot;us&quot;, or &quot;our&quot;). These Terms &amp; Conditions (&quot;Terms&quot;) govern your access to and use of the RSL Cards software ecosystem, including the <strong className="text-white">RSL Cards Mobile App</strong>, <strong className="text-white">RSL Cards Web</strong>, and all related APIs, features, and services (collectively, the &quot;Services&quot;).
             </p>
             <p className="mt-3">
               By creating an account, downloading the mobile app, or accessing the web dashboard, you agree to be legally bound by these Terms. If you do not agree to these Terms, you may not use the Services.
@@ -184,6 +184,7 @@ export default function TermsPage() {
             </p>
             <div className="mt-4 p-4 bg-[#18181B] rounded-xl border border-white/5">
               <p className="font-bold text-white">RSL Cards Legal Team</p>
+              <p className="text-xs text-neutral-400 mt-1">Reddy Sherrer Lane LLC</p>
               <p className="text-xs text-neutral-400 mt-1">Email: support@rslcards.com</p>
               <p className="text-xs text-neutral-400">Website: rslcards.com</p>
             </div>

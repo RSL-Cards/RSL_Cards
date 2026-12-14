@@ -143,7 +143,7 @@ export default function AboutScreen() {
           })}
         </View>
 
-        <Text style={styles.footer}>© {new Date().getFullYear()} RSL Cards</Text>
+        <Text style={styles.footer}>© {new Date().getFullYear()} Reddy Sherrer Lane LLC</Text>
       </ScrollView>
     </SafeAreaView>
   );
