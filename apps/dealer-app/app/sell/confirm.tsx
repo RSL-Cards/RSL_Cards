@@ -27,6 +27,7 @@ import { FadeInView } from "../../src/components/ui/FadeInView";
 import { Button } from "../../src/components/ui/Button";
 import { haptics } from "../../src/lib/haptics";
 import { track } from "../../src/lib/analytics";
+import { rememberLastPayment } from "../../src/lib/lastPayment";
 import { useReducedMotion } from "../../src/lib/useReducedMotion";
 import { formatMoney, formatPercent, formatSignedMoney } from "../../src/utils/format";
 import { formatChannelName, formatPaymentMethodName } from "../../src/constants/transactionOptions";
@@ -119,7 +120,9 @@ export default function SellConfirmScreen() {
   const [confirmed, setConfirmed] = useState(false);
   // Every path that sets `confirmed` (online or saved offline) is a saved sell.
   useEffect(() => {
-    if (confirmed) track("deal_saved", { type: "sell", cards: 1 });
+    if (!confirmed) return;
+    track("deal_saved", { type: "sell", cards: 1 });
+    rememberLastPayment("sell", userId, paymentMethod);
   }, [confirmed]);
   const [alertConfig, setAlertConfig] = useState<{
     visible: boolean;

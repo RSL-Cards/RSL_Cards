@@ -12,6 +12,7 @@ import { Button } from '../../src/components/ui/Button'
 import { haptics } from '../../src/lib/haptics'
 
 import { PAYMENT_METHODS, TRANSACTION_CHANNELS } from '../../src/constants/transactionOptions'
+import { useLastPayment } from '../../src/lib/lastPayment'
 
 import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../../src/constants/theme";
 
@@ -103,6 +104,7 @@ export default function SellPaymentScreen() {
   const [selected, setSelected] = useState<string | null>('cash')
   const [selectedChannel, setSelectedChannel] = useState<string | null>('card_show')
   const [received, setReceived] = useState(false)
+  const lastPayment = useLastPayment('sell')
   const tabs = useDealTabStore((s) => s.tabs)
   const updateTab = useDealTabStore((s) => s.updateTab)
   const activeTab = tabs[tabs.length - 1]
@@ -125,7 +127,7 @@ export default function SellPaymentScreen() {
               label={m.label}
               icon={m.icon as IconName}
               selected={selected === m.key}
-              note={m.lastUsed ? 'Last used' : undefined}
+              note={m.key === lastPayment ? 'Last used' : undefined}
               onPress={() => {
                 setSelected(m.key)
                 setReceived(false)
