@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useDealTabStore } from "../../src/stores/dealTabStore";
 
 import { PAYMENT_METHODS, TRANSACTION_CHANNELS } from "../../src/constants/transactionOptions";
+import { useLastPayment } from "../../src/lib/lastPayment";
 import { Tappable } from "../../src/components/ui/Tappable";
 import { Button } from "../../src/components/ui/Button";
 import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../../src/constants/theme";
@@ -66,6 +67,7 @@ export default function BuyPaymentScreen() {
   const activeTab = tabs[tabs.length - 1];
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedChannel, setSelectedChannel] = useState<string | null>(null);
+  const lastPayment = useLastPayment("buy");
 
   const canContinue = !!selected && !!selectedChannel;
 
@@ -88,7 +90,7 @@ export default function BuyPaymentScreen() {
               label={m.label}
               icon={m.icon}
               color={m.color}
-              lastUsed={m.lastUsed}
+              lastUsed={m.key === lastPayment}
               selected={selected === m.key}
               onPress={() => setSelected(m.key)}
             />

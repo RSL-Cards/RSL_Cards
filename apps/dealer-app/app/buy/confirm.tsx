@@ -26,6 +26,7 @@ import { COLORS, ICON_SIZE, MOTION, RADIUS, TYPE } from "../../src/constants/the
 import { formatMoney } from "../../src/utils/format";
 import { haptics } from "../../src/lib/haptics";
 import { track } from "../../src/lib/analytics";
+import { rememberLastPayment } from "../../src/lib/lastPayment";
 import { useReducedMotion } from "../../src/lib/useReducedMotion";
 import { getChannelInfo, getPaymentMethodInfo } from "../../src/constants/transactionOptions";
 import { BuyFooter, BuyStepHeader } from "./_layout";
@@ -90,7 +91,13 @@ export default function BuyConfirmScreen() {
   // Every path that sets `confirmed` (online or saved offline) is a saved buy,
   // except a practice run, which saves nothing.
   useEffect(() => {
-    if (confirmed) track(isPractice ? "practice_completed" : "deal_saved", isPractice ? undefined : { type: "buy", cards: 1 });
+    if (!confirmed) return;
+    if (isPractice) {
+      track("practice_completed");
+      return;
+    }
+    track("deal_saved", { type: "buy", cards: 1 });
+    rememberLastPayment("buy", userId, paymentMethod);
   }, [confirmed]);
   const [isSaving, setIsSaving] = useState(false);
   const [showLogAlert, setShowLogAlert] = useState(false);

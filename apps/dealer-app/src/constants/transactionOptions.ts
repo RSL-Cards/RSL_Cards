@@ -5,7 +5,6 @@ export interface PaymentMethodOption {
   icon: string;
   color: string;
   label: string;
-  lastUsed?: boolean;
   digital?: boolean;
 }
 
@@ -17,13 +16,13 @@ export interface ChannelOption {
 }
 
 export const PAYMENT_METHODS: PaymentMethodOption[] = [
-  { key: "cash", icon: "cash-outline", color: COLORS.success, label: "Cash", lastUsed: false, digital: false },
-  { key: "zelle", icon: "flash-outline", color: "#6C1CD1", label: "Zelle", lastUsed: false, digital: true },
-  { key: "venmo", icon: "wallet-outline", color: "#008CFF", label: "Venmo", lastUsed: true, digital: true },
-  { key: "paypal", icon: "logo-paypal", color: "#003087", label: "PayPal", lastUsed: false, digital: true },
-  { key: "card", icon: "card-outline", color: "#7C3AED", label: "Credit / Debit Card", lastUsed: false, digital: true },
-  { key: "cashapp", icon: "logo-usd", color: "#00D632", label: "Cash App", lastUsed: false, digital: true },
-  { key: "other", icon: "ellipsis-horizontal-outline", color: COLORS.textSecondary, label: "Wire / Other", lastUsed: false, digital: false },
+  { key: "cash", icon: "cash-outline", color: COLORS.success, label: "Cash", digital: false },
+  { key: "zelle", icon: "flash-outline", color: "#6C1CD1", label: "Zelle", digital: true },
+  { key: "venmo", icon: "wallet-outline", color: "#008CFF", label: "Venmo", digital: true },
+  { key: "paypal", icon: "logo-paypal", color: "#003087", label: "PayPal", digital: true },
+  { key: "card", icon: "card-outline", color: "#7C3AED", label: "Credit / Debit Card", digital: true },
+  { key: "cashapp", icon: "logo-usd", color: "#00D632", label: "Cash App", digital: true },
+  { key: "other", icon: "ellipsis-horizontal-outline", color: COLORS.textSecondary, label: "Wire / Other", digital: false },
 ];
 
 export const TRANSACTION_CHANNELS: ChannelOption[] = [
