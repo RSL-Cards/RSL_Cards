@@ -72,22 +72,32 @@ aws ecs update-service --cluster rsl-cluster-prod --service rsl-backend-prod --f
 
 ## 3. 🗄️ Database Migrations (PostgreSQL & Drizzle)
 
-When adding new database tables, columns, or relations:
+Migrations are SQL files in `packages/shared-db/drizzle/`, listed in `drizzle/meta/_journal.json`. **The backend applies them itself**: every time it starts, `runMigrations()` (`backend/src/db/index.ts`) runs any migration not yet recorded in `drizzle.__drizzle_migrations`, holding a Postgres advisory lock so only one task migrates at a time. If a migration fails in production, the new task exits and ECS keeps the previous healthy task running.
 
-### 1. Generate Schema Migration
+So a normal deploy (merge to `main` → CI → ECS) migrates production for you. There is no separate production step.
+
+> ⚠️ **Never run `drizzle-kit push` against production or QA.** It compares the whole database with the TypeScript schema and changes whatever differs, which can drop objects that exist only in hand-written migrations (for example the super-admin indexes and the `super_admin_dashboard_metrics_mv` materialized view).
+
+### 1. Write the migration
+1. Change the schema in `packages/shared-db/src/schema/` so the types match.
+2. Add the next numbered SQL file, e.g. `drizzle/0027_add_something.sql`. Make it safe to re-run (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, ...) and separate statements with `--> statement-breakpoint`.
+3. Add a matching entry to `drizzle/meta/_journal.json` (next `idx`, a `when` later than the previous entry, `tag` = file name without `.sql`).
+
+Migrations from 0019 on are hand-written: the snapshots in `drizzle/meta/` stop at 0018, so `npx drizzle-kit generate` would compare against an old schema and repeat earlier changes. Use it only after bringing the snapshots up to date.
+
+### 2. Test it on a throwaway database
+Apply every migration from scratch to an empty Postgres before merging:
 ```bash
+docker run -d --rm --name rsl-migrate-test -e POSTGRES_USER=rsl_user -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=rsldb_migrate_test -p 55432:5432 postgres:16-alpine
+
 cd packages/shared-db
-npx drizzle-kit generate
+DATABASE_URL="postgresql://rsl_user:localtest@127.0.0.1:55432/rsldb_migrate_test" bun x drizzle-kit migrate --config drizzle.dev.config.ts
+
+docker stop rsl-migrate-test
 ```
 
-### 2. Apply Migrations to Production & QA Databases
-```bash
-# Production DB Migration
-DATABASE_URL="postgresql://<PROD_USER>:<PROD_PASS>@<PROD_RDS_HOST>:5432/rsldb" npx drizzle-kit push --config=drizzle.prod.config.ts
-
-# Test DB Sync
-DATABASE_URL="postgresql://rsl_user:password@127.0.0.1:5432/rsldb_test" npx drizzle-kit push --config=drizzle.test.config.ts
-```
+### 3. Ship it
+Merge to `main`. When the new backend task starts, it applies the migration; check the task log for `[DB] Migrations executed successfully!`. Deploy the backend **before** releasing any app build that depends on the change.
 
 ---
 
