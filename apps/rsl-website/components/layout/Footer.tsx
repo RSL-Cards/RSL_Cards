@@ -47,7 +47,7 @@ export default function Footer() {
         </div>
       </div>
       <div className="mx-auto mt-10 max-w-7xl border-t border-line pt-6 text-sm text-muted">
-        © 2026 RSL Cards. Rooted in Kansas City. Built for card dealers everywhere.
+        © 2026 Reddy Sherrer Lane LLC. RSL Cards is rooted in Kansas City. Built for card dealers everywhere.
       </div>
     </footer>
   )

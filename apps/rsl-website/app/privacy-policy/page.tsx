@@ -40,7 +40,7 @@ export default function PrivacyPolicyPage() {
               Overview &amp; Scope
             </h2>
             <p>
-              At RSL Cards (&quot;we&quot;, &quot;us&quot;, or &quot;our&quot;), we respect your privacy and are committed to protecting the personal and business data of our sports card dealers and collectors.
+              RSL Cards is owned and operated by <strong className="text-white">Reddy Sherrer Lane LLC</strong>. At RSL Cards (&quot;we&quot;, &quot;us&quot;, or &quot;our&quot;), we respect your privacy and are committed to protecting the personal and business data of our sports card dealers and collectors.
             </p>
             <p className="mt-3">
               This Privacy Policy explains what information we collect, how it is used, and how your data is protected across both our platforms:
@@ -233,6 +233,7 @@ export default function PrivacyPolicyPage() {
             </p>
             <div className="mt-4 p-4 bg-[#18181B] rounded-xl border border-white/5">
               <p className="font-bold text-white">RSL Cards Data Protection &amp; Privacy Office</p>
+              <p className="text-xs text-neutral-400 mt-1">Reddy Sherrer Lane LLC</p>
               <p className="text-xs text-neutral-400 mt-1">Email: support@rslcards.com</p>
               <p className="text-xs text-neutral-400">Website: rslcards.com</p>
             </div>
