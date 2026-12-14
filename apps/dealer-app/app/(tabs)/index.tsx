@@ -11,7 +11,7 @@ import {
   RefreshControl,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,6 +23,7 @@ import {
   useTodayActivity,
   useRefetchDashboardOnFocus,
   useActiveDailyLog,
+  useReport,
 } from "../../src/hooks/useDashboard";
 import { COLORS, SPACING, RADIUS, SHADOWS, TYPE, ICON_SIZE } from "../../src/constants/theme";
 import { CustomAlertModal } from "../../src/components/ui/CustomAlertModal";
@@ -32,7 +33,16 @@ import { IconButton } from "../../src/components/ui/IconButton";
 import { SectionLabel } from "../../src/components/ui/SectionLabel";
 import { EmptyState } from "../../src/components/ui/EmptyState";
 import { FadeInView } from "../../src/components/ui/FadeInView";
-import { formatMoney, formatSignedMoney } from "../../src/utils/format";
+import { formatMoney, formatMoneyShort, formatSignedMoney } from "../../src/utils/format";
+import { track } from "../../src/lib/analytics";
+import { PRACTICE_CARD } from "../../src/constants/practice";
+
+function greetingFor(date: Date): string {
+  const h = date.getHours();
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
+}
 
 function formatChannelName(channel?: string | null): string {
   if (!channel) return "";
@@ -147,6 +157,84 @@ function SmallButton({ label, onPress }: { label: string; onPress: () => void })
   );
 }
 
+/** Sample figures for a dealer who hasn't logged anything yet. Display only. */
+const EXAMPLE_WEEK = {
+  netProfit: "640",
+  bought: 6,
+  spent: "1850",
+  sold: 4,
+  revenue: "2640",
+  expenses: "150",
+};
+
+const EXAMPLE_ACTIVITY: { type: "buy" | "sell"; title: string; meta: string; amount: number; profit?: number }[] = [
+  { type: "sell", title: "2023 Prizm Victor Wembanyama", meta: "2:15 PM · In-Person / Show · Cash", amount: 180, profit: 60 },
+  { type: "buy", title: "2018 Prizm Luka Doncic PSA 9", meta: "11:40 AM · In-Person / Show · Zelle", amount: 320 },
+];
+
+function ExampleBadge({ style }: { style?: object }) {
+  return (
+    <View style={[styles.exampleBadge, style]}>
+      <Text style={styles.exampleBadgeText}>Example</Text>
+    </View>
+  );
+}
+
+function WeekSummary(props: {
+  netProfit: string;
+  bought: number;
+  spent: string;
+  sold: number;
+  revenue: string;
+  expenses: string;
+  example?: boolean;
+}) {
+  const profit = parseFloat(props.netProfit || "0");
+  return (
+    <>
+      <View style={styles.showTop}>
+        <View style={{ flex: 1 }}>
+          <View style={styles.liveRow}>
+            <Text style={styles.weekLabel}>Last 7 days</Text>
+            {props.example && <ExampleBadge />}
+          </View>
+          <Text
+            style={[styles.weekProfit, { color: profit >= 0 ? COLORS.success : COLORS.dangerText }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {formatSignedMoney(props.netProfit)}
+          </Text>
+          <Text style={styles.weekCaption}>Net profit after expenses</Text>
+        </View>
+        {!props.example && <Ionicons name="chevron-forward" size={ICON_SIZE.md} color={COLORS.textMuted} />}
+      </View>
+      <View style={styles.statsRow}>
+        <View style={styles.stat}>
+          <Text style={styles.statLabel}>Bought · {props.bought}</Text>
+          <Text style={styles.weekStatValue} numberOfLines={1} adjustsFontSizeToFit>
+            {formatMoneyShort(props.spent)}
+          </Text>
+        </View>
+        <View style={styles.statDivider} />
+        <View style={styles.stat}>
+          <Text style={styles.statLabel}>Sold · {props.sold}</Text>
+          <Text style={styles.weekStatValue} numberOfLines={1} adjustsFontSizeToFit>
+            {formatMoneyShort(props.revenue)}
+          </Text>
+        </View>
+        <View style={styles.statDivider} />
+        <View style={styles.stat}>
+          <Text style={styles.statLabel}>Expenses</Text>
+          <Text style={styles.weekStatValue} numberOfLines={1} adjustsFontSizeToFit>
+            {formatMoneyShort(props.expenses)}
+          </Text>
+        </View>
+      </View>
+    </>
+  );
+}
+
 export default function HomeScreen() {
   const router = useRouter();
   const [showNotifications, setShowNotifications] = useState(false);
@@ -164,6 +252,7 @@ export default function HomeScreen() {
 
   const { data: activeLog } = useActiveDailyLog();
   const { data: todayActivity } = useTodayActivity();
+  const { data: weekReport } = useReport("week");
   useRefetchDashboardOnFocus();
 
   const queryClient = useQueryClient();
@@ -195,6 +284,7 @@ export default function HomeScreen() {
         name: logName,
         startingCash: startingCash ? parseFloat(startingCash) : 0
       });
+      track("show_started");
       await queryClient.invalidateQueries({ queryKey: ["daily-logs", "active", user?.id] });
       setShowOpenLogModal(false);
       setLogName("");
@@ -211,6 +301,7 @@ export default function HomeScreen() {
     setIsClosingLog(true);
     try {
       await apiClient.patch(`/v1/daily-logs/${activeLog.id}/close`);
+      track("show_closed");
       await queryClient.invalidateQueries({ queryKey: ["daily-logs", "active", user?.id] });
       setShowCloseLogModal(false);
       setAlertInfo({ title: "Show closed", message: "Today's totals are saved.", type: "success" });
@@ -222,11 +313,32 @@ export default function HomeScreen() {
   };
 
   const handleBuy = () => router.push("/buy/scan");
+  const handlePracticeBuy = () => {
+    track("practice_started");
+    useDealTabStore.getState().addTab({ type: "buy", step: 2, cardData: PRACTICE_CARD, practice: true });
+    router.push("/buy/comps");
+  };
   const handleSell = () => router.push("/sell/scan");
   const handleExpense = () => router.push("/expense");
   const handleTrade = () => router.push("/trade");
 
   const profitValue = parseFloat(activeLog?.stats?.profit || "0");
+  const weekHasActivity =
+    !!weekReport &&
+    (weekReport.cards_bought > 0 || weekReport.cards_sold > 0 || parseFloat(weekReport.expenses) > 0);
+  const firstName = (user?.displayName ?? "").trim().split(" ")[0];
+  // New = nothing this week, no cards held and nothing today. A dealer with
+  // history just sees the normal empty states on a quiet day.
+  const isNewDealer =
+    !!weekReport &&
+    !weekHasActivity &&
+    parseFloat(weekReport.current_inventory_cost_basis || "0") === 0 &&
+    !!todayActivity &&
+    todayActivity.length === 0;
+
+  useEffect(() => {
+    if (isNewDealer) track("example_preview_seen");
+  }, [isNewDealer]);
 
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
@@ -272,6 +384,14 @@ export default function HomeScreen() {
               </View>
             </Tappable>
           </View>
+        </View>
+
+        {/* Greeting */}
+        <View style={styles.section}>
+          <Text style={styles.greeting}>
+            {greetingFor(new Date())}
+            {firstName ? `, ${firstName}` : ""}
+          </Text>
         </View>
 
         {/* Show status */}
@@ -376,6 +496,63 @@ export default function HomeScreen() {
           />
         </View>
 
+        {/* Last 7 days. A brand-new dealer sees a greyed example instead, so the
+            card shows what it will do; nothing is saved and it goes away with the
+            first real buy, sale or expense. */}
+        {weekReport && (
+          <View style={[styles.section, { marginTop: SPACING.md }]}>
+            {isNewDealer ? (
+              <>
+                <Tappable
+                  onPress={handleBuy}
+                  accessibilityLabel="Example of your last 7 days. Log your first buy to see your real numbers"
+                  style={styles.showCard}
+                >
+                  <View style={styles.example}>
+                    <WeekSummary {...EXAMPLE_WEEK} example />
+                  </View>
+                  <Text style={styles.exampleHint}>Log your first buy or sale to see your real numbers.</Text>
+                </Tappable>
+                <Button
+                  label="Try a practice buy"
+                  variant="secondary"
+                  icon="school-outline"
+                  iconPosition="left"
+                  onPress={handlePracticeBuy}
+                  style={{ width: "100%", marginTop: SPACING.sm }}
+                />
+              </>
+            ) : (
+              <Tappable
+                onPress={() =>
+                  router.navigate({ pathname: "/(tabs)/reports", params: { period: "week", at: String(Date.now()) } })
+                }
+                accessibilityLabel={`Last 7 days: net profit ${formatMoney(weekReport.net_profit)}. Open reports`}
+                style={styles.showCard}
+              >
+                {weekHasActivity ? (
+                  <WeekSummary
+                    netProfit={weekReport.net_profit}
+                    bought={weekReport.cards_bought}
+                    spent={weekReport.total_spent}
+                    sold={weekReport.cards_sold}
+                    revenue={weekReport.total_revenue}
+                    expenses={weekReport.expenses}
+                  />
+                ) : (
+                  <View style={styles.showTop}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.weekLabel}>Last 7 days</Text>
+                      <Text style={styles.showHint}>No deals this week. Your totals show up here.</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={ICON_SIZE.md} color={COLORS.textMuted} />
+                  </View>
+                )}
+              </Tappable>
+            )}
+          </View>
+        )}
+
         {/* Active deals */}
         {tabs.length > 0 && (
           <View>
@@ -397,7 +574,7 @@ export default function HomeScreen() {
                       {tab.cardData?.player_name || "Unknown card"}
                     </Text>
                     <Text style={styles.dealMeta}>
-                      {tab.type === "buy" ? "Buy" : "Sell"} · Step {tab.step} of 5
+                      {tab.practice ? "Practice" : tab.type === "buy" ? "Buy" : "Sell"} · Step {tab.step} of 5
                     </Text>
                     <IconButton
                       icon="close"
@@ -416,7 +593,7 @@ export default function HomeScreen() {
 
         {/* Today's activity */}
         <View style={styles.section}>
-          <SectionLabel>Today's activity</SectionLabel>
+          <SectionLabel action={isNewDealer ? <ExampleBadge /> : undefined}>Today's activity</SectionLabel>
           {todayActivity && todayActivity.length > 0 ? (
             <View style={styles.listCard}>
               {todayActivity.map((tx, i) => {
@@ -474,6 +651,41 @@ export default function HomeScreen() {
                   </FadeInView>
                 );
               })}
+            </View>
+          ) : isNewDealer ? (
+            <View>
+              <View style={[styles.listCard, styles.example]}>
+                {EXAMPLE_ACTIVITY.map((row, i) => {
+                  const meta = ACTIVITY_ICON[row.type];
+                  return (
+                    <View
+                      key={row.title}
+                      style={[styles.activityRow, i < EXAMPLE_ACTIVITY.length - 1 && styles.rowDivider]}
+                    >
+                      <View style={[styles.activityIcon, { backgroundColor: meta.bg }]}>
+                        <Ionicons name={meta.icon} size={ICON_SIZE.md} color={meta.color} />
+                      </View>
+                      <View style={styles.activityBody}>
+                        <Text style={styles.activityTitle} numberOfLines={1}>
+                          {row.title}
+                        </Text>
+                        <Text style={styles.activityMeta}>{row.meta}</Text>
+                      </View>
+                      <View style={styles.activityAmounts}>
+                        <Text style={styles.activityAmount}>{formatMoney(row.amount)}</Text>
+                        {row.profit != null && (
+                          <Text style={[styles.activityProfit, { color: COLORS.success }]}>
+                            {formatSignedMoney(row.profit, false)}
+                          </Text>
+                        )}
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+              <Text style={styles.exampleHint}>
+                Examples only. Your buys, sales, trades and expenses show up here as you log them.
+              </Text>
             </View>
           ) : (
             <EmptyState
@@ -724,6 +936,24 @@ const styles = StyleSheet.create({
   statDivider: { width: 1, backgroundColor: COLORS.border, marginHorizontal: 12 },
   statLabel: { ...TYPE.caption, color: COLORS.textMuted },
   statValue: { ...TYPE.title3, ...TYPE.tabular, color: COLORS.text, marginTop: 2 },
+
+  // Greeting + last 7 days
+  greeting: { ...TYPE.title3, color: COLORS.text, marginBottom: SPACING.md },
+  weekLabel: { ...TYPE.caption, fontWeight: "600", color: COLORS.textMuted },
+  weekProfit: { ...TYPE.title1, ...TYPE.tabular, marginTop: 2 },
+  weekCaption: { ...TYPE.footnote, color: COLORS.textMuted, marginTop: 2 },
+  example: { opacity: 0.5 },
+  exampleHint: { ...TYPE.footnote, color: COLORS.textSecondary, marginTop: SPACING.sm },
+  exampleBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.surfaceRaised,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  exampleBadgeText: { ...TYPE.caption, fontWeight: "600", color: COLORS.textSecondary },
+  weekStatValue: { ...TYPE.callout, ...TYPE.tabular, fontWeight: "600", color: COLORS.text, marginTop: 2 },
 
   // Buy / Sell tiles
   tileRow: { flexDirection: "row", gap: 12, marginBottom: 12 },

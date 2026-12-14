@@ -11,6 +11,7 @@ import { SectionLabel } from "../../../src/components/ui/SectionLabel";
 import { IconName } from "../../../src/components/onboarding/Selectables";
 import { useAuthStore } from "../../../src/stores/authStore";
 import { haptics } from "../../../src/lib/haptics";
+import { track } from "../../../src/lib/analytics";
 import { useReducedMotion } from "../../../src/lib/useReducedMotion";
 import { notificationService } from "../../../src/services/notificationService";
 
@@ -124,6 +125,7 @@ export default function OnboardingFinishScreen() {
   const paymentCount = Number(payments ?? 0) || 0;
 
   const start = () => {
+    track("setup_completed");
     // End of onboarding: a natural moment to ask for notifications
     // (sales, price jumps, show reminders). Doesn't block navigation.
     notificationService.registerForPushNotificationsAsync({ prompt: true }).catch(() => {});

@@ -1,8 +1,10 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, StyleProp, StyleSheet, View, ViewStyle } from "react-native";
+import { Animated, StyleProp, StyleSheet, Text, View, ViewStyle } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { Stack } from "expo-router";
 
-import { COLORS, MOTION } from "../../src/constants/theme";
+import { COLORS, ICON_SIZE, MOTION, RADIUS, TYPE } from "../../src/constants/theme";
+import { useDealTabStore } from "../../src/stores/dealTabStore";
 import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
 import { useReducedMotion } from "../../src/lib/useReducedMotion";
 
@@ -45,6 +47,8 @@ export function BuyStepHeader({
   const target = Math.max(0, Math.min(1, step / total));
   const from = Math.max(0, Math.min(1, (step - 1) / total));
   const progress = useRef(new Animated.Value(from)).current;
+  // Scan (step 1) always starts a real deal; later steps belong to the newest tab.
+  const isPractice = useDealTabStore((s) => step > 1 && !!s.tabs[s.tabs.length - 1]?.practice);
 
   useEffect(() => {
     if (reduced) {
@@ -62,7 +66,7 @@ export function BuyStepHeader({
     <View>
       <ScreenHeader
         title={title}
-        subtitle={`Step ${step} of ${total}`}
+        subtitle={isPractice ? `Practice · Step ${step} of ${total}` : `Step ${step} of ${total}`}
         leading={leading}
         onLeadingPress={onLeadingPress}
         trailing={trailing}
@@ -75,6 +79,12 @@ export function BuyStepHeader({
       >
         <Animated.View style={[stepStyles.fill, { transform: [{ scaleX: progress }] }]} />
       </View>
+      {isPractice ? (
+        <View style={stepStyles.practice} accessibilityRole="text">
+          <Ionicons name="school-outline" size={ICON_SIZE.sm} color={COLORS.primaryText} />
+          <Text style={stepStyles.practiceText}>Practice with a sample card. Nothing is saved.</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -97,6 +107,19 @@ export function batchCardPhoto(card: any): string | undefined {
 }
 
 const stepStyles = StyleSheet.create({
+  practice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 20,
+    marginTop: 8,
+    marginBottom: 4,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.md,
+    backgroundColor: `${COLORS.primary}1F`,
+  },
+  practiceText: { ...TYPE.footnote, color: COLORS.text, flexShrink: 1 },
   track: {
     height: 4,
     marginHorizontal: 20,

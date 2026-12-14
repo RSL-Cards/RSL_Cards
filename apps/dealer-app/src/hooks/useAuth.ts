@@ -16,6 +16,7 @@ import { useAuthStore } from "../stores/authStore";
 import { useOnboardingStore } from "../stores/onboardingStore";
 import { tokenStorage } from "../lib/tokenStorage";
 import { apiClient } from "../lib/apiClient";
+import { track } from "../lib/analytics";
 import { ENDPOINTS } from "../config/api";
 import * as WebBrowser from "expo-web-browser";
 import * as AppleAuthentication from "expo-apple-authentication";
@@ -186,6 +187,7 @@ export function useRegister() {
     mutationFn: (payload: RegisterPayload) => authService.register(payload),
     onSuccess: (data) => {
       setAuth(data.user);
+      track("signed_up", { method: "email" });
       Toast.show({
         type: "success",
         text1: "Account created!",
@@ -319,6 +321,7 @@ export function useGoogleAuth() {
     try {
       const data = await authService.googleLogin({ idToken });
       setAuth(data.user);
+      if (data.user.isNewUser) track("signed_up", { method: "google" });
 
       Toast.show({
         type: "success",
@@ -418,6 +421,7 @@ export function useAppleAuth() {
       });
 
       setAuth(data.user);
+      if (data.user.isNewUser) track("signed_up", { method: "apple" });
 
       if (data.user.isNewUser || !data.user.onboardingCompleted) {
         router.replace("/(auth)/onboarding/sports");

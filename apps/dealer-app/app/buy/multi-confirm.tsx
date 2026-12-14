@@ -12,6 +12,7 @@ import { FadeInView } from "../../src/components/ui/FadeInView";
 import { COLORS, RADIUS, TYPE } from "../../src/constants/theme";
 import { formatMoney } from "../../src/utils/format";
 import { haptics } from "../../src/lib/haptics";
+import { track } from "../../src/lib/analytics";
 import Toast from "react-native-toast-message";
 import { BuyFooter, BuyStepHeader, batchCardPhoto, batchGradeLabel } from "./_layout";
 
@@ -67,6 +68,7 @@ export default function MultiConfirmScreen() {
         console.log("Successfully added card to inventory:", payload);
       }
       
+      track("deal_saved", { type: "buy", cards: cards.length });
       haptics.success();
       Toast.show({
         type: "success",
