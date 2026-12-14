@@ -5,7 +5,6 @@ import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useDealTabStore } from "../../src/stores/dealTabStore";
 import { useInventory } from "../../src/hooks/useCardScan";
-import { useActiveDailyLog } from "../../src/hooks/useDashboard";
 import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
 import { Tappable } from "../../src/components/ui/Tappable";
 import { IconButton } from "../../src/components/ui/IconButton";
@@ -19,6 +18,7 @@ import { Button } from "../../src/components/ui/Button";
 import { formatMoneyShort, formatSignedMoney } from "../../src/utils/format";
 
 import { COLORS, ICON_SIZE, RADIUS, TYPE } from "../../src/constants/theme";
+import { ShowPill } from "../../src/components/ShowPill";
 
 const STEP = 1;
 const TOTAL_STEPS = 4;
@@ -48,38 +48,6 @@ function StepProgress({ step, total }: { step: number; total: number }) {
         Step {step} of {total}
       </Text>
     </View>
-  );
-}
-
-/** One calm line saying which daily log the sale will land in. */
-function LogPill() {
-  const router = useRouter();
-  const { data: activeLog, isLoading } = useActiveDailyLog();
-  if (isLoading) return null;
-
-  if (activeLog) {
-    return (
-      <View style={styles.logPill} accessibilityLabel={`Logging to ${activeLog.name}`}>
-        <View style={[styles.logDot, { backgroundColor: COLORS.success }]} />
-        <Text style={styles.logText} numberOfLines={1}>
-          Logging to <Text style={styles.logName}>{activeLog.name}</Text>
-        </Text>
-      </View>
-    );
-  }
-
-  return (
-    <Tappable
-      style={styles.logPill}
-      onPress={() => router.replace("/(tabs)")}
-      accessibilityLabel="No daily log open. Open a log"
-    >
-      <View style={[styles.logDot, { backgroundColor: COLORS.warning }]} />
-      <Text style={styles.logText} numberOfLines={1}>
-        No daily log open
-      </Text>
-      <Text style={styles.logAction}>Open log</Text>
-    </Tappable>
   );
 }
 
@@ -153,7 +121,7 @@ export default function SellScanScreen() {
       <ScreenHeader title="Sell" subtitle="Select card" leading="close" />
       <StepProgress step={STEP} total={TOTAL_STEPS} />
 
-      <LogPill />
+      <ShowPill />
 
       {/* Search */}
       <View style={styles.searchRow}>
@@ -234,26 +202,6 @@ const styles = StyleSheet.create({
   progressFill: { height: 4, borderRadius: 2, backgroundColor: COLORS.brand },
   progressCaption: { ...TYPE.caption, ...TYPE.tabular, color: COLORS.textMuted },
 
-  logPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    maxWidth: "100%",
-    gap: 8,
-    minHeight: 32,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginHorizontal: 20,
-    marginBottom: 12,
-    borderRadius: RADIUS.full,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  logDot: { width: 8, height: 8, borderRadius: 4 },
-  logText: { ...TYPE.footnote, color: COLORS.textSecondary, flexShrink: 1 },
-  logName: { color: COLORS.text, fontWeight: "600" },
-  logAction: { ...TYPE.footnote, color: COLORS.primaryText, fontWeight: "600" },
 
   searchRow: {
     flexDirection: "row",

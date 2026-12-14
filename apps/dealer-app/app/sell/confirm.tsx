@@ -26,6 +26,7 @@ import { GradeBadge } from "../../src/components/ui/GradeBadge";
 import { FadeInView } from "../../src/components/ui/FadeInView";
 import { Button } from "../../src/components/ui/Button";
 import { haptics } from "../../src/lib/haptics";
+import { track } from "../../src/lib/analytics";
 import { useReducedMotion } from "../../src/lib/useReducedMotion";
 import { formatMoney, formatPercent, formatSignedMoney } from "../../src/utils/format";
 import { formatChannelName, formatPaymentMethodName } from "../../src/constants/transactionOptions";
@@ -98,8 +99,9 @@ export default function SellConfirmScreen() {
   const activeTab = tabs[tabs.length - 1];
   const card = activeTab?.cardData;
 
-  const { useActiveDailyLog } = require("../../src/hooks/useDashboard");
+  const { useActiveDailyLog, useShowStatus } = require("../../src/hooks/useDashboard");
   const { data: activeLog } = useActiveDailyLog();
+  const { askBeforeSaving } = useShowStatus();
 
   const sellPrice = activeTab?.price ?? 0;
   const costBasis = parseFloat(card?.cost_basis ?? card?.costBasis ?? "0");
@@ -115,6 +117,10 @@ export default function SellConfirmScreen() {
 
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  // Every path that sets `confirmed` (online or saved offline) is a saved sell.
+  useEffect(() => {
+    if (confirmed) track("deal_saved", { type: "sell", cards: 1 });
+  }, [confirmed]);
   const [alertConfig, setAlertConfig] = useState<{
     visible: boolean;
     title: string;
@@ -163,14 +169,14 @@ export default function SellConfirmScreen() {
   const handleConfirmSale = async () => {
     if (!playerName || !sellPrice) return;
 
-    if (!activeLog) {
+    if (askBeforeSaving) {
       haptics.warning();
       setAlertConfig({
         visible: true,
-        title: "No active daily log",
-        message: "This sale will be recorded outside a daily log. Record it anyway, or open a daily log first?",
-        confirmText: "Record anyway",
-        cancelText: "Open daily log",
+        title: "No show running",
+        message: "This sale won't be part of a show. Save it anyway, or start a show first?",
+        confirmText: "Save anyway",
+        cancelText: "Start a show",
         iconName: "alert-circle-outline",
         variant: "warning",
         onConfirm: () => {

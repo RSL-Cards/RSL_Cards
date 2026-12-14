@@ -1,7 +1,7 @@
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack, usePathname, useRouter, useSegments } from "expo-router";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View, LogBox, Text, StyleSheet } from "react-native";
 import { Button } from "../src/components/ui/Button";
 
@@ -16,6 +16,7 @@ import { AssistantModal } from "../src/components/assistant/AssistantModal";
 import { GlobalSSEProvider } from "../src/components/GlobalSSEProvider";
 import { COLORS } from "../src/constants/theme";
 import { apiClient } from "../src/lib/apiClient";
+import { flush, resetAnalytics, trackScreen } from "../src/lib/analytics";
 
 /**
  * Prevent unhandled JS fatals from escalating into native SIGABRT via
@@ -41,6 +42,27 @@ if (typeof ErrorUtils !== "undefined") {
       }
     }
   });
+}
+
+/** Screen views; events go out under the signed-in account (see src/lib/analytics.ts). */
+function AnalyticsTracker() {
+  const pathname = usePathname();
+  const user = useAuthStore((s) => s.user);
+  const lastUserId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (pathname) trackScreen(pathname);
+  }, [pathname]);
+
+  useEffect(() => {
+    const id = user?.id ?? null;
+    // Just signed in: send what waited in the queue (intro, register screens).
+    if (id && id !== lastUserId.current) void flush();
+    if (!id && lastUserId.current) resetAnalytics();
+    lastUserId.current = id;
+  }, [user]);
+
+  return null;
 }
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
@@ -94,7 +116,12 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [isAuthenticated]);
 
-  return <>{children}</>;
+  return (
+    <>
+      <AnalyticsTracker />
+      {children}
+    </>
+  );
 }
 
 export function ErrorBoundary({

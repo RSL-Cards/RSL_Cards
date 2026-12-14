@@ -151,6 +151,7 @@ export function useRefetchDashboardOnFocus() {
       };
       refetchIfStale(["analytics", "daily", userId]);
       refetchIfStale(["analytics", "today-activity", userId]);
+      refetchIfStale(["analytics", "report", "week", userId]);
       refetchIfStale(["ai-insights", userId]);
     }, [queryClient, userId]),
   );
@@ -231,4 +232,22 @@ export function useDailyLogTransactions(logId: string | null) {
     },
     enabled: !!logId,
   });
+}
+
+/**
+ * Whether to bring up shows while a deal is being saved. Shows are optional:
+ * a dealer who has never started one (most new dealers) saves straight away
+ * with no warnings. Only a dealer who uses shows, and has none running now,
+ * is asked whether this deal belongs in one.
+ */
+export function useShowStatus() {
+  const { data: activeLog, isLoading: loadingActive } = useActiveDailyLog();
+  const { data: logs, isLoading: loadingLogs } = useDailyLogs();
+  const usesShows = (logs?.length ?? 0) > 0;
+  return {
+    activeLog: activeLog ?? null,
+    usesShows,
+    isLoading: loadingActive || loadingLogs,
+    askBeforeSaving: !activeLog && usesShows,
+  };
 }

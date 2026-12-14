@@ -34,9 +34,10 @@ import { SkeletonRow } from "../../src/components/ui/Skeleton";
 import { COLORS, SPACING, RADIUS, TYPE, ICON_SIZE } from "../../src/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
 import { haptics } from "../../src/lib/haptics";
+import { track } from "../../src/lib/analytics";
 import { formatMoney } from "../../src/utils/format";
 
-import { useActiveDailyLog } from "../../src/hooks/useDashboard";
+import { useActiveDailyLog, useShowStatus } from "../../src/hooks/useDashboard";
 import { useInventory, QUERY_KEYS } from "../../src/hooks/useCardScan";
 import { cardService } from "../../src/services/cardService";
 import { getGradeConfig } from "../(tabs)/inventory";
@@ -45,6 +46,7 @@ import { useAuthStore } from "../../src/stores/authStore";
 import { apiClient } from "../../src/lib/apiClient";
 import NetInfo from "@react-native-community/netinfo";
 import { useSyncStore } from "../../src/stores/syncStore";
+import { ShowPill } from "../../src/components/ShowPill";
 import Toast from "react-native-toast-message";
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -104,38 +106,6 @@ const CHANNELS: { id: string; label: string; icon: IconName }[] = [
 ];
 
 const GRADE_COMPANIES = ["PSA", "BGS", "SGC", "CGC", "RAW"];
-
-/** One calm line saying which daily log the trade will land in. */
-function LogPill() {
-  const router = useRouter();
-  const { data: activeLog, isLoading } = useActiveDailyLog();
-  if (isLoading) return null;
-
-  if (activeLog) {
-    return (
-      <View style={styles.logPill} accessibilityLabel={`Logging to ${activeLog.name}`}>
-        <View style={[styles.logDot, { backgroundColor: COLORS.success }]} />
-        <Text style={styles.logText} numberOfLines={1}>
-          Logging to <Text style={styles.logName}>{activeLog.name}</Text>
-        </Text>
-      </View>
-    );
-  }
-
-  return (
-    <Tappable
-      style={styles.logPill}
-      onPress={() => router.replace("/(tabs)")}
-      accessibilityLabel="No daily log open. Open a log"
-    >
-      <View style={[styles.logDot, { backgroundColor: COLORS.warning }]} />
-      <Text style={styles.logText} numberOfLines={1}>
-        No daily log open
-      </Text>
-      <Text style={styles.logAction}>Open log</Text>
-    </Tappable>
-  );
-}
 
 /** A 48pt selectable chip; selected uses the blue "selected" treatment. */
 function SelectChip({
@@ -211,6 +181,7 @@ export default function TradeScreen() {
   const queryClient = useQueryClient();
   const userId = useAuthStore((s) => s.user?.id ?? "");
   const { data: activeLog } = useActiveDailyLog();
+  const { askBeforeSaving } = useShowStatus();
 
   // Load available inventory
   const { data: inventoryData, isLoading: isLoadingInventory } = useInventory({
@@ -517,14 +488,14 @@ export default function TradeScreen() {
       return;
     }
 
-    if (!activeLog) {
+    if (askBeforeSaving) {
       haptics.warning();
       Alert.alert(
-        "No active daily log",
-        "This trade will be recorded outside a daily log. Record it anyway, or open a daily log first?",
+        "No show running",
+        "This trade won't be part of a show. Save it anyway, or start a show first?",
         [
-          { text: "Open daily log", onPress: () => router.push("/(tabs)/") },
-          { text: "Record anyway", onPress: () => processSubmit() },
+          { text: "Start a show", onPress: () => router.push("/(tabs)/") },
+          { text: "Save anyway", onPress: () => processSubmit() },
         ]
       );
     } else {
@@ -579,6 +550,7 @@ export default function TradeScreen() {
       if (!state.isConnected) {
         useSyncStore.getState().addPendingTransaction("trade", payload);
         haptics.success();
+        track("deal_saved", { type: "trade", cards: selectedItems.length + receivedCards.length, offline: true });
         Alert.alert("Saved offline", "This trade will sync when you're back online.", [
           { text: "OK", onPress: () => router.back() },
         ]);
@@ -586,6 +558,7 @@ export default function TradeScreen() {
       }
 
       await apiClient.post("/v1/transactions/trade", payload);
+      track("deal_saved", { type: "trade", cards: selectedItems.length + receivedCards.length });
       await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.inventory(userId) });
 
       haptics.success();
@@ -627,7 +600,7 @@ export default function TradeScreen() {
       >
         <ScreenHeader title="Record trade" leading="back" />
 
-        <LogPill />
+        <ShowPill style={{ marginBottom: 8 }} />
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -1097,26 +1070,6 @@ export default function TradeScreen() {
 const styles = StyleSheet.create({
   scrollContent: { paddingHorizontal: 20, paddingTop: 0, paddingBottom: 32 },
 
-  logPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    maxWidth: "100%",
-    gap: 8,
-    minHeight: 32,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginHorizontal: 20,
-    marginBottom: 8,
-    borderRadius: RADIUS.full,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  logDot: { width: 8, height: 8, borderRadius: 4 },
-  logText: { ...TYPE.footnote, color: COLORS.textSecondary, flexShrink: 1 },
-  logName: { color: COLORS.text, fontWeight: "600" },
-  logAction: { ...TYPE.footnote, color: COLORS.primaryText, fontWeight: "600" },
 
   sectionMeta: { ...TYPE.footnote, ...TYPE.tabular, color: COLORS.textSecondary, fontWeight: "600" },
   helper: { ...TYPE.footnote, color: COLORS.textMuted, marginBottom: 12 },

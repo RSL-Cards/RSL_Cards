@@ -8,7 +8,8 @@
  */
 
 /** Routes whose bodies are never logged: every field there is a credential or token. */
-const NO_BODY_LOG_PREFIXES = ["/v1/auth/", "/v1/users/me/push-token", "/v1/notifications/register-token"];
+// /v1/events: app analytics batches arrive every few seconds and would drown the log.
+const NO_BODY_LOG_PREFIXES = ["/v1/auth/", "/v1/users/me/push-token", "/v1/notifications/register-token", "/v1/events"];
 
 /** Field names whose values are always masked, wherever they appear in a body. */
 const SENSITIVE_KEY = /pass(word|code)?$|^pwd$|otp|^code$|token|secret|authorization|cookie|api[-_]?key|private[-_]?key|^signature$/i;

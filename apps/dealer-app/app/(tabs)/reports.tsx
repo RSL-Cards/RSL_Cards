@@ -1,5 +1,6 @@
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
+import { useLocalSearchParams } from "expo-router";
 import {
   View,
   Text,
@@ -18,6 +19,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../src/lib/apiClient";
+import { track } from "../../src/lib/analytics";
 import { useAuthStore } from "../../src/stores/authStore";
 import {
   useDailyStats,
@@ -436,6 +438,7 @@ function DailyLogsTab() {
     setIsClosingLog(true);
     try {
       await apiClient.patch(`/v1/daily-logs/${selectedLog.id}/close`);
+      track("show_closed");
       await queryClient.invalidateQueries({ queryKey: ["daily-logs", "list", userId] });
       await queryClient.invalidateQueries({ queryKey: ["daily-logs", "active", userId] });
       refetch();
@@ -870,6 +873,16 @@ const PERIODS: { key: Period; label: string }[] = [
 function ReportsScreen() {
   const [topTab, setTopTab] = useState<TopTab>("performance");
   const [period, setPeriod] = useState<Period>("today");
+  // Home's "Last 7 days" card opens this tab on a given period. `at` changes on
+  // every tap, so the period is applied again even if the tab was already open.
+  const params = useLocalSearchParams<{ period?: string; at?: string }>();
+  useEffect(() => {
+    const requested = PERIODS.find((p) => p.key === params.period)?.key;
+    if (requested) {
+      setTopTab("performance");
+      setPeriod(requested);
+    }
+  }, [params.period, params.at]);
   useRefetchDashboardOnFocus();
 
   return (

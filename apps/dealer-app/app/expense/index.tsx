@@ -19,13 +19,15 @@ import { Tappable } from "../../src/components/ui/Tappable";
 import { SectionLabel } from "../../src/components/ui/SectionLabel";
 import { COLORS, RADIUS, TYPE, ICON_SIZE } from "../../src/constants/theme";
 import { haptics } from "../../src/lib/haptics";
+import { track } from "../../src/lib/analytics";
 
-import { useActiveDailyLog } from "../../src/hooks/useDashboard";
+import { useActiveDailyLog, useShowStatus } from "../../src/hooks/useDashboard";
 import { apiClient } from "../../src/lib/apiClient";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "../../src/stores/authStore";
 import NetInfo from "@react-native-community/netinfo";
 import { useSyncStore } from "../../src/stores/syncStore";
+import { ShowPill } from "../../src/components/ShowPill";
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -41,38 +43,6 @@ const QUICK_CATEGORIES: { label: string; icon: IconName }[] = [
   { label: "Other", icon: "ellipsis-horizontal" },
 ];
 
-/** One calm line saying which daily log the expense will land in. */
-function LogPill() {
-  const router = useRouter();
-  const { data: activeLog, isLoading } = useActiveDailyLog();
-  if (isLoading) return null;
-
-  if (activeLog) {
-    return (
-      <View style={styles.logPill} accessibilityLabel={`Logging to ${activeLog.name}`}>
-        <View style={[styles.logDot, { backgroundColor: COLORS.success }]} />
-        <Text style={styles.logText} numberOfLines={1}>
-          Logging to <Text style={styles.logName}>{activeLog.name}</Text>
-        </Text>
-      </View>
-    );
-  }
-
-  return (
-    <Tappable
-      style={styles.logPill}
-      onPress={() => router.replace("/(tabs)")}
-      accessibilityLabel="No daily log open. Open a log"
-    >
-      <View style={[styles.logDot, { backgroundColor: COLORS.warning }]} />
-      <Text style={styles.logText} numberOfLines={1}>
-        No daily log open
-      </Text>
-      <Text style={styles.logAction}>Open log</Text>
-    </Tappable>
-  );
-}
-
 export default function ExpenseScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -82,6 +52,7 @@ export default function ExpenseScreen() {
   const queryClient = useQueryClient();
   const userId = useAuthStore((s) => s.user?.id);
   const { data: activeLog } = useActiveDailyLog();
+  const { askBeforeSaving } = useShowStatus();
 
   const [category, setCategory] = useState(params.category || "");
   const [amount, setAmount] = useState(params.amount || "");
@@ -95,14 +66,14 @@ export default function ExpenseScreen() {
       return;
     }
 
-    if (!activeLog && !isEditing) {
+    if (askBeforeSaving && !isEditing) {
       haptics.warning();
       Alert.alert(
-        "No active daily log",
-        "This expense will be recorded outside a daily log. Record it anyway, or open a daily log first?",
+        "No show running",
+        "This expense won't be part of a show. Save it anyway, or start a show first?",
         [
-          { text: "Open daily log", onPress: () => router.push("/(tabs)/") },
-          { text: "Record anyway", onPress: () => processSubmit() }
+          { text: "Start a show", onPress: () => router.push("/(tabs)/") },
+          { text: "Save anyway", onPress: () => processSubmit() }
         ]
       );
     } else {
@@ -125,6 +96,7 @@ export default function ExpenseScreen() {
       if (!state.isConnected) {
         useSyncStore.getState().addPendingExpense(payload);
         haptics.success();
+        if (!isEditing) track("expense_saved", { offline: true });
         Alert.alert("Saved offline", "This expense will sync when you're back online.", [
           { text: "OK", onPress: () => router.back() }
         ]);
@@ -135,6 +107,7 @@ export default function ExpenseScreen() {
         await apiClient.patch(`/v1/analytics/expenses/${params.id}`, payload);
       } else {
         await apiClient.post("/v1/analytics/expenses", payload);
+        track("expense_saved");
       }
 
       queryClient.invalidateQueries({ queryKey: ["analytics", "today-activity", userId] });
@@ -171,7 +144,7 @@ export default function ExpenseScreen() {
       >
         <ScreenHeader title={isEditing ? "Edit expense" : "New expense"} leading="back" />
 
-        <LogPill />
+        <ShowPill style={{ marginBottom: 4 }} />
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -263,26 +236,6 @@ export default function ExpenseScreen() {
 const styles = StyleSheet.create({
   scrollContent: { paddingHorizontal: 20, paddingBottom: 32 },
 
-  logPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    maxWidth: "100%",
-    gap: 8,
-    minHeight: 32,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginHorizontal: 20,
-    marginBottom: 4,
-    borderRadius: RADIUS.full,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  logDot: { width: 8, height: 8, borderRadius: 4 },
-  logText: { ...TYPE.footnote, color: COLORS.textSecondary, flexShrink: 1 },
-  logName: { color: COLORS.text, fontWeight: "600" },
-  logAction: { ...TYPE.footnote, color: COLORS.primaryText, fontWeight: "600" },
 
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {

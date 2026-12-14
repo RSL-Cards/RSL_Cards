@@ -10,7 +10,7 @@ import { useAddToInventory } from "../../src/hooks/useCardScan";
 import { apiClient } from "../../src/lib/apiClient";
 import { ENDPOINTS } from "../../src/config/api";
 import * as FileSystem from "expo-file-system/legacy";
-import { useActiveDailyLog } from "../../src/hooks/useDashboard";
+import { useActiveDailyLog, useShowStatus } from "../../src/hooks/useDashboard";
 import NetInfo from "@react-native-community/netinfo";
 import { useSyncStore } from "../../src/stores/syncStore";
 import Toast from "react-native-toast-message";
@@ -25,6 +25,7 @@ import { ScreenHeader } from "../../src/components/ui/ScreenHeader";
 import { COLORS, ICON_SIZE, MOTION, RADIUS, TYPE } from "../../src/constants/theme";
 import { formatMoney } from "../../src/utils/format";
 import { haptics } from "../../src/lib/haptics";
+import { track } from "../../src/lib/analytics";
 import { useReducedMotion } from "../../src/lib/useReducedMotion";
 import { getChannelInfo, getPaymentMethodInfo } from "../../src/constants/transactionOptions";
 import { BuyFooter, BuyStepHeader } from "./_layout";
@@ -75,6 +76,7 @@ export default function BuyConfirmScreen() {
   const tabs = useDealTabStore((s) => s.tabs);
   const removeTab = useDealTabStore((s) => s.removeTab);
   const { data: activeLog } = useActiveDailyLog();
+  const { askBeforeSaving } = useShowStatus();
 
   const activeTab = tabs[tabs.length - 1];
   const card = activeTab?.cardData;
@@ -82,8 +84,14 @@ export default function BuyConfirmScreen() {
   const channel = activeTab?.channel || "card_show";
   const paymentMethod = activeTab?.paymentMethod;
   const capturedPhoto = activeTab?.capturedPhoto;
+  const isPractice = !!activeTab?.practice;
 
   const [confirmed, setConfirmed] = useState(false);
+  // Every path that sets `confirmed` (online or saved offline) is a saved buy,
+  // except a practice run, which saves nothing.
+  useEffect(() => {
+    if (confirmed) track(isPractice ? "practice_completed" : "deal_saved", isPractice ? undefined : { type: "buy", cards: 1 });
+  }, [confirmed]);
   const [isSaving, setIsSaving] = useState(false);
   const [showLogAlert, setShowLogAlert] = useState(false);
   const fadeAnim = useState(() => new Animated.Value(0))[0];
@@ -142,6 +150,11 @@ export default function BuyConfirmScreen() {
   const variantId = activeTab?.variantId;
 
   const proceedToSave = () => {
+    // Practice run: show the receipt, write nothing.
+    if (isPractice) {
+      setConfirmed(true);
+      return;
+    }
     if (isSaving || isPending || confirmed) return;
     setIsSaving(true);
 
@@ -312,9 +325,11 @@ export default function BuyConfirmScreen() {
               <Ionicons name="checkmark" size={44} color={COLORS.success} />
             </Animated.View>
             <Text style={styles.successTitle} accessibilityRole="header" accessibilityLiveRegion="polite">
-              Purchase complete
+              {isPractice ? "Practice done" : "Purchase complete"}
             </Text>
-            <Text style={styles.successSub}>Recorded successfully</Text>
+            <Text style={styles.successSub}>
+              {isPractice ? "That's a whole buy. Nothing was saved." : "Recorded successfully"}
+            </Text>
 
             <View style={[styles.divider, { marginVertical: 20 }]} />
 
@@ -348,19 +363,21 @@ export default function BuyConfirmScreen() {
                   {paymentInfo?.label || "—"}
                 </Text>
               </View>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Daily log</Text>
-                <Text style={styles.detailValue} numberOfLines={1}>
-                  {activeLog?.name || "Active daily log"}
-                </Text>
-              </View>
+              {activeLog ? (
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Show</Text>
+                  <Text style={styles.detailValue} numberOfLines={1}>
+                    {activeLog.name}
+                  </Text>
+                </View>
+              ) : null}
             </View>
           </Animated.View>
         </ScrollView>
 
         <BuyFooter style={{ gap: 8 }}>
           <Button
-            label="Scan another card"
+            label={isPractice ? "Scan a real card" : "Scan another card"}
             variant="buy"
             icon="scan-outline"
             onPress={() => {
@@ -368,23 +385,25 @@ export default function BuyConfirmScreen() {
               router.replace("/buy/scan");
             }}
           />
-          <Button
-            label="View inventory"
-            variant="secondary"
-            onPress={() => {
-              if (activeTab?.id) removeTab(activeTab.id);
-              router.replace("/(tabs)/inventory");
-            }}
-          />
+          {!isPractice ? (
+            <Button
+              label="View inventory"
+              variant="secondary"
+              onPress={() => {
+                if (activeTab?.id) removeTab(activeTab.id);
+                router.replace("/(tabs)/inventory");
+              }}
+            />
+          ) : null}
           <Tappable
             style={styles.textBtn}
             onPress={() => {
               if (activeTab?.id) removeTab(activeTab.id);
               router.replace("/(tabs)/");
             }}
-            accessibilityLabel="Back to daily log"
+            accessibilityLabel="Back to Home"
           >
-            <Text style={styles.textBtnText}>Back to daily log</Text>
+            <Text style={styles.textBtnText}>Back to Home</Text>
           </Tappable>
         </BuyFooter>
       </SafeAreaView>
@@ -471,7 +490,7 @@ export default function BuyConfirmScreen() {
               return;
             }
 
-            if (!activeLog) {
+            if (askBeforeSaving && !isPractice) {
               setShowLogAlert(true);
             } else {
               proceedToSave();
@@ -490,10 +509,10 @@ export default function BuyConfirmScreen() {
 
       <CustomAlertModal
         visible={showLogAlert}
-        title="No Active Daily Log"
-        message="You are about to record this purchase outside of an active daily log. Would you like to proceed or open a daily log first?"
-        confirmText="Proceed Anyway"
-        cancelText="Open Daily Log"
+        title="No show running"
+        message="This purchase won't be part of a show. Save it anyway, or start a show first?"
+        confirmText="Save anyway"
+        cancelText="Start a show"
         iconName="alert-circle-outline"
         variant="warning"
         onConfirm={() => {

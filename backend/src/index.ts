@@ -25,6 +25,7 @@ import { webDashboardModule } from "./modules/web-dashboard/index.js";
 import { batchRouter } from "./modules/batch/index.js";
 import { showcaseModule } from "./modules/showcase/index.js";
 import { dailyLogsModule } from "./modules/daily-logs/index.js";
+import { eventsModule } from "./modules/events/index.js";
 
 import { verifyToken } from "./lib/jwt.js";
 import { errorMiddleware } from "./errors/error.middleware.js";
@@ -208,6 +209,7 @@ const app = new Elysia()
   .use(webDashboardModule)
   .use(batchRouter)
   .use(dailyLogsModule)
+  .use(eventsModule)
   // Prometheus Metrics Scrape Endpoint
   .get("/metrics", ({ request }: any) => {
     // In production the scraper must send `Authorization: Bearer <INTERNAL_SERVICE_KEY>`.

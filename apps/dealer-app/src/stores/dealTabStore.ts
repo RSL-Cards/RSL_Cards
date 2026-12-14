@@ -22,6 +22,8 @@ export interface DealTab {
   isExisting?: boolean;
   comps?: any;
   targetPrice?: number;
+  /** Practice run with the sample card: walks the buy steps, saves nothing. */
+  practice?: boolean;
 }
 
 interface DealTabStore {
