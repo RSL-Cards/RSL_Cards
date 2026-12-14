@@ -183,6 +183,13 @@
       "when": 1788260000000,
       "tag": "0025_clear_processed_batch_images",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1788270000000,
+      "tag": "0026_add_app_events",
+      "breakpoints": true
     }
   ]
 }

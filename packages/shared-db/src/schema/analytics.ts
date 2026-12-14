@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, decimal, integer, timestamp, text, uniqueIndex } from 'drizzle-orm/pg-core'
+import { pgTable, uuid, varchar, decimal, integer, timestamp, text, uniqueIndex, index, jsonb } from 'drizzle-orm/pg-core'
 import { users } from './auth'
 import { dailyLogs } from './dailyLogs'
 
@@ -55,3 +55,22 @@ export const dashboardCounters = pgTable('dashboard_counters', {
   value:     integer('value').default(0),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 })
+
+// Product events from the dealer app (screen views and a few outcomes such as
+// deal_saved), used to see where new dealers stop. Account id only; the app
+// never sends names, emails, card names or prices.
+export const appEvents = pgTable('app_events', {
+  id:         uuid('id').primaryKey().defaultRandom(),
+  userId:     uuid('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  name:       varchar('name', { length: 64 }).notNull(),     // "screen" or an event such as "deal_saved"
+  screen:     varchar('screen', { length: 200 }),            // route path for screen views
+  props:      jsonb('props'),                                // small flat object, e.g. {"type":"buy","cards":1}
+  sessionId:  varchar('session_id', { length: 40 }),         // one per app launch
+  platform:   varchar('platform', { length: 10 }),           // ios | android
+  appVersion: varchar('app_version', { length: 20 }),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(), // device time, clamped by the server
+  createdAt:  timestamp('created_at', { withTimezone: true }).defaultNow(),
+}, (t) => ({
+  appEventsUserTimeIdx: index('idx_app_events_user_time').on(t.userId, t.occurredAt),
+  appEventsNameTimeIdx: index('idx_app_events_name_time').on(t.name, t.occurredAt),
+}))
